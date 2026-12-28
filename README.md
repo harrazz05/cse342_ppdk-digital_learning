@@ -29,9 +29,6 @@ src/
 └── lib/
     └── data.ts           # Shared TypeScript interfaces, seed data & offline save/sync
 ```
-
-> **Note:** In Next.js App Router, there is no single `main()` method like in Java. Each folder's `page.tsx` acts as a web URL (`/`, `/student`, `/teacher`, `/admin`), while `src/lib/data.ts` holds all shared types and helper functions.
-
 ---
 
 ## How Each Module Functions

@@ -8,6 +8,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import Link from 'next/link';
 import * as dataModule from '@/lib/data';
 import type { ActivityResult, Domain, Student } from '@/lib/data';
 
@@ -124,9 +125,15 @@ interface SessionSummary {
   correctCount: number;
   totalRounds: number;
   savedVia: 'module' | 'localStorage';
+  studentName: string;
+  previousStars: number;
+  newTotalStars: number;
+  sessionStarsEarned: number;
 }
 
 type ActivitySource = 'module' | 'localStorage' | 'empty';
+
+type StudentSource = 'module' | 'localStorage' | 'mock';
 
 /* ============================================================================
  * 2. CONSTANTS, THEME MAP, MOCK STUDENTS & OPTIONAL DEMO SAMPLES
@@ -135,9 +142,28 @@ type ActivitySource = 'module' | 'localStorage' | 'empty';
 const STORAGE_KEYS = {
   activities: 'ppdk_activities',
   resultsQueue: 'ppdk_activity_results_queue',
+  students: 'ppdk_students',
   studentStars: 'ppdk_student_stars',
   selectedStudentId: 'ppdk_selected_student_id',
 } as const;
+
+const AVATAR_CARD_THEMES = [
+  'bg-sky-50 border-sky-300 hover:bg-sky-100 hover:border-sky-500 shadow-[0_8px_0_0_#7dd3fc]',
+  'bg-amber-50 border-amber-300 hover:bg-amber-100 hover:border-amber-500 shadow-[0_8px_0_0_#fcd34d]',
+  'bg-rose-50 border-rose-300 hover:bg-rose-100 hover:border-rose-500 shadow-[0_8px_0_0_#fda4af]',
+  'bg-emerald-50 border-emerald-300 hover:bg-emerald-100 hover:border-emerald-500 shadow-[0_8px_0_0_#6ee7b7]',
+  'bg-violet-50 border-violet-300 hover:bg-violet-100 hover:border-violet-500 shadow-[0_8px_0_0_#c4b5fd]',
+  'bg-orange-50 border-orange-300 hover:bg-orange-100 hover:border-orange-500 shadow-[0_8px_0_0_#fdba74]',
+] as const;
+
+const REWARD_CONFETTI_PIECES = [
+  { emoji: '🎉', left: '6%', top: '8%', delay: '0ms', duration: '2.4s' },
+  { emoji: '✨', left: '20%', top: '4%', delay: '120ms', duration: '2.1s' },
+  { emoji: '🌟', left: '80%', top: '5%', delay: '180ms', duration: '2.5s' },
+  { emoji: '🎊', left: '92%', top: '12%', delay: '60ms', duration: '2.2s' },
+  { emoji: '💛', left: '10%', top: '84%', delay: '220ms', duration: '2.6s' },
+  { emoji: '✨', left: '88%', top: '82%', delay: '150ms', duration: '2.3s' },
+] as const;
 
 const DOMAIN_LABELS: Record<Domain, string> = {
   literacy: 'Literacy',
@@ -524,6 +550,103 @@ function persistActivityResult(
   return 'localStorage';
 }
 
+/* ============================================================================
+ * 4B. STUDENT LOGIN & SESSION ADAPTERS (Aisar Usm)
+ *     Reads student profiles from `@/lib/data` first (`getStudents()` or
+ *     `students`), falls back to `localStorage` (`ppdk_students`), then to
+ *     `MOCK_STUDENTS` so login works both standalone and integrated.
+ * ============================================================================ */
+
+function isValidStudent(raw: unknown): raw is Student {
+  if (!raw || typeof raw !== 'object') return false;
+  const item = raw as Partial<Student>;
+  return (
+    typeof item.id === 'string' &&
+    item.id.trim().length > 0 &&
+    typeof item.name === 'string' &&
+    item.name.trim().length > 0 &&
+    typeof item.avatarUrl === 'string' &&
+    item.avatarUrl.trim().length > 0 &&
+    typeof item.totalStars === 'number' &&
+    Number.isFinite(item.totalStars) &&
+    item.totalStars >= 0
+  );
+}
+
+function readStudentsFromLocalStorage(): Student[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEYS.students);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(isValidStudent);
+  } catch {
+    return [];
+  }
+}
+
+function loadStudents(): { students: Student[]; source: StudentSource } {
+  const mod = dataModule as {
+    getStudents?: () => unknown;
+    students?: unknown;
+  };
+
+  if (typeof mod.getStudents === 'function') {
+    try {
+      const fromFn = mod.getStudents();
+      if (Array.isArray(fromFn)) {
+        const valid = fromFn.filter(isValidStudent);
+        if (valid.length > 0) {
+          return { students: valid, source: 'module' };
+        }
+      }
+    } catch {
+      // Fall through to localStorage fallback
+    }
+  } else if (Array.isArray(mod.students)) {
+    const valid = mod.students.filter(isValidStudent);
+    if (valid.length > 0) {
+      return { students: valid, source: 'module' };
+    }
+  }
+
+  const fromLocal = readStudentsFromLocalStorage();
+  if (fromLocal.length > 0) {
+    return { students: fromLocal, source: 'localStorage' };
+  }
+
+  return { students: MOCK_STUDENTS, source: 'mock' };
+}
+
+function readSavedStudentId(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const saved = window.localStorage.getItem(STORAGE_KEYS.selectedStudentId);
+    return saved && saved.trim().length > 0 ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedStudentId(studentId: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(STORAGE_KEYS.selectedStudentId, studentId);
+  } catch {
+    // Ignore storage errors gracefully
+  }
+}
+
+function clearSavedStudentId(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(STORAGE_KEYS.selectedStudentId);
+  } catch {
+    // Ignore storage errors gracefully
+  }
+}
+
 function readStudentStarTotals(): Record<string, number> {
   if (typeof window === 'undefined') return {};
   try {
@@ -666,40 +789,55 @@ function speakPrompt(text: string, enabled: boolean): void {
  * 6. MODULAR UI SUB-COMPONENTS
  * ============================================================================ */
 
+/* ============================================================================
+ * 6A. STUDENT LOGIN & REWARDS COMPONENTS (Aisar Usm)
+ *     - StudentAvatarVisual (emoji or image URL with offline fallback)
+ *     - StudentAvatarPicker (picture login grid + "Is this you?" confirm)
+ *     - RewardPopupModal (celebratory star reward popup after activities)
+ * ============================================================================ */
+
 function StudentAvatarVisual({
   avatarUrl,
   name,
   sizeClass = 'text-5xl',
+  imgSizeClass = 'h-14 w-14',
 }: {
   avatarUrl: string;
   name: string;
   sizeClass?: string;
+  imgSizeClass?: string;
 }) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const isImageUrl =
     avatarUrl.startsWith('/') ||
     avatarUrl.startsWith('http://') ||
-    avatarUrl.startsWith('https://');
+    avatarUrl.startsWith('https://') ||
+    avatarUrl.startsWith('data:image/');
 
-  if (isImageUrl) {
+  if (isImageUrl && failedUrl !== avatarUrl) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img
         src={avatarUrl}
         alt={name}
-        className="h-14 w-14 rounded-2xl object-cover border-2 border-white shadow-sm"
+        onError={() => setFailedUrl(avatarUrl)}
+        className={`${imgSizeClass} rounded-2xl object-cover border-2 border-white shadow-sm`}
       />
     );
   }
 
+  const displayEmoji = isImageUrl ? '😊' : avatarUrl;
+
   return (
     <span aria-hidden="true" className={`leading-none select-none ${sizeClass}`}>
-      {avatarUrl}
+      {displayEmoji}
     </span>
   );
 }
 
 function StatusHeader({
   student,
+  sessionStarsEarned,
   onSwitchStudent,
   onBackToMenu,
   showBackButton,
@@ -709,6 +847,7 @@ function StatusHeader({
   pendingCount,
 }: {
   student: Student | null;
+  sessionStarsEarned: number;
   onSwitchStudent: () => void;
   onBackToMenu: () => void;
   showBackButton: boolean;
@@ -733,6 +872,17 @@ function StatusHeader({
               </span>
               <span>Back</span>
             </button>
+          ) : !student ? (
+            <Link
+              href="/"
+              className="min-h-14 px-4 rounded-2xl bg-slate-100 border-2 border-slate-300 text-slate-900 font-bold text-base shadow-[0_4px_0_0_#cbd5e1] active:translate-y-1 active:shadow-none hover:bg-slate-200 transition flex items-center gap-2"
+              aria-label="Back to home role picker"
+            >
+              <span aria-hidden="true" className="text-xl">
+                🏠
+              </span>
+              <span className="hidden sm:inline">Home</span>
+            </Link>
           ) : (
             <div className="flex items-center gap-2.5">
               <span
@@ -741,7 +891,7 @@ function StatusHeader({
               >
                 🎓
               </span>
-              <div className="leading-tight">
+              <div className="leading-tight hidden sm:block">
                 <p className="font-extrabold text-slate-900 text-base sm:text-lg">
                   PPDK USM
                 </p>
@@ -764,13 +914,22 @@ function StatusHeader({
                 avatarUrl={student.avatarUrl}
                 name={student.name}
                 sizeClass="text-3xl"
+                imgSizeClass="h-11 w-11"
               />
               <div className="text-left leading-tight">
-                <p className="font-extrabold text-base text-slate-900">
-                  {student.name}
+                <p className="font-extrabold text-base text-slate-900 flex items-center gap-1.5">
+                  <span>{student.name}</span>
+                  <span className="text-[11px] font-bold text-indigo-700 bg-indigo-100 px-2 py-0.5 rounded-full">
+                    Switch
+                  </span>
                 </p>
                 <p className="text-sm font-bold text-amber-700">
                   ⭐ {student.totalStars}
+                  {sessionStarsEarned > 0 && (
+                    <span className="ml-1.5 text-xs font-extrabold text-emerald-700">
+                      (+{sessionStarsEarned})
+                    </span>
+                  )}
                 </p>
               </div>
             </button>
@@ -851,13 +1010,110 @@ function StatusHeader({
 
 function StudentAvatarPicker({
   students,
+  studentSource,
   activeStudentId,
+  soundEnabled,
   onSelect,
+  onRefreshStudents,
 }: {
   students: Student[];
+  studentSource: StudentSource;
   activeStudentId: string | null;
+  soundEnabled: boolean;
   onSelect: (student: Student) => void;
+  onRefreshStudents: () => void;
 }) {
+  const [candidate, setCandidate] = useState<Student | null>(null);
+  const confirmButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!candidate) return;
+    confirmButtonRef.current?.focus();
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setCandidate(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [candidate]);
+
+  const handlePickCandidate = (student: Student) => {
+    playFeedbackTone('tap', soundEnabled);
+    setCandidate(student);
+    speakPrompt(`Hi ${student.name}! Is this you?`, soundEnabled);
+  };
+
+  const handleCancelCandidate = () => {
+    playFeedbackTone('tap', soundEnabled);
+    setCandidate(null);
+  };
+
+  const handleConfirmCandidate = () => {
+    if (!candidate) return;
+    const confirmed = candidate;
+    setCandidate(null);
+    onSelect(confirmed);
+  };
+
+  if (candidate) {
+    return (
+      <section
+        aria-labelledby="avatar-confirm-title"
+        className="w-full max-w-2xl mx-auto px-4 py-8 flex-1 flex flex-col justify-center"
+      >
+        <div className="bg-white border-4 border-indigo-300 rounded-[2rem] p-7 sm:p-10 shadow-md text-center ppdk-pop">
+          <p className="inline-block px-4 py-1.5 rounded-full bg-indigo-100 text-indigo-900 font-bold text-sm mb-5">
+            Ready to Play?
+          </p>
+
+          <div className="mx-auto mb-5 h-36 w-36 rounded-[2rem] bg-indigo-50 border-4 border-indigo-200 flex items-center justify-center shadow-inner">
+            <StudentAvatarVisual
+              avatarUrl={candidate.avatarUrl}
+              name={candidate.name}
+              sizeClass="text-8xl"
+              imgSizeClass="h-28 w-28"
+            />
+          </div>
+
+          <h1
+            id="avatar-confirm-title"
+            className="text-3xl sm:text-5xl font-black text-slate-900 mb-3"
+          >
+            Hi, {candidate.name}!
+          </h1>
+
+          <div className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-amber-100 border-2 border-amber-300 text-amber-900 font-extrabold text-xl mb-8">
+            <span aria-hidden="true">⭐</span>
+            <span>
+              {candidate.totalStars}{' '}
+              {candidate.totalStars === 1 ? 'Star' : 'Stars'}
+            </span>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-4 justify-center">
+            <button
+              ref={confirmButtonRef}
+              type="button"
+              onClick={handleConfirmCandidate}
+              className="flex-1 min-h-20 px-6 rounded-2xl bg-emerald-600 hover:bg-emerald-700 border-2 border-emerald-700 text-white font-extrabold text-2xl shadow-[0_6px_0_0_#047857] active:translate-y-1 active:shadow-none transition cursor-pointer"
+            >
+              ✅ Yes, Let&apos;s Play!
+            </button>
+            <button
+              type="button"
+              onClick={handleCancelCandidate}
+              className="sm:w-44 min-h-20 px-5 rounded-2xl bg-slate-100 hover:bg-slate-200 border-2 border-slate-300 text-slate-800 font-extrabold text-xl shadow-[0_6px_0_0_#cbd5e1] active:translate-y-1 active:shadow-none transition cursor-pointer"
+            >
+              ↩️ Not Me
+            </button>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section
       aria-labelledby="avatar-picker-title"
@@ -865,52 +1121,95 @@ function StudentAvatarPicker({
     >
       <div className="bg-white border-4 border-indigo-200 rounded-[2rem] p-6 sm:p-10 shadow-sm text-center">
         <p className="inline-block px-4 py-1.5 rounded-full bg-indigo-100 text-indigo-900 font-bold text-sm mb-4">
-          Student Login
+          🎓 PPDK USM · Student Login
         </p>
         <h1
           id="avatar-picker-title"
-          className="text-3xl sm:text-4xl font-extrabold text-slate-900 mb-2"
+          className="text-3xl sm:text-5xl font-black text-slate-900 mb-2"
         >
           Tap Your Picture!
         </h1>
         <p className="text-lg font-medium text-slate-600 mb-8">
-          Pick your avatar to start playing.
+          No password needed. Pick your picture to start learning.
         </p>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-5">
-          {students.map((student) => {
-            const isSelected = student.id === activeStudentId;
-            return (
-              <button
-                key={student.id}
-                type="button"
-                onClick={() => onSelect(student)}
-                className={`min-h-40 rounded-3xl border-4 p-5 flex flex-col items-center justify-center gap-3 transition cursor-pointer active:translate-y-1 active:shadow-none ${
-                  isSelected
-                    ? 'bg-indigo-100 border-indigo-500 shadow-[0_8px_0_0_#6366f1]'
-                    : 'bg-slate-50 border-slate-300 hover:bg-indigo-50 hover:border-indigo-400 shadow-[0_8px_0_0_#cbd5e1]'
-                }`}
-                aria-label={`Select student ${student.name}, ${student.totalStars} stars`}
-              >
-                <StudentAvatarVisual
-                  avatarUrl={student.avatarUrl}
-                  name={student.name}
-                  sizeClass="text-6xl"
-                />
-                <span className="text-2xl font-extrabold text-slate-900">
-                  {student.name}
-                </span>
-                <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-amber-100 border border-amber-300 text-amber-900 font-bold text-sm">
-                  ⭐ {student.totalStars}
-                </span>
-              </button>
-            );
-          })}
+        {students.length === 0 ? (
+          <div className="py-10 flex flex-col items-center gap-4">
+            <span aria-hidden="true" className="text-6xl">
+              🧑‍🎓
+            </span>
+            <p className="text-xl font-extrabold text-slate-800">
+              No student pictures yet
+            </p>
+            <p className="text-base text-slate-600 max-w-sm">
+              Ask your teacher or admin to add student profiles, then tap
+              Refresh.
+            </p>
+            <button
+              type="button"
+              onClick={onRefreshStudents}
+              className="min-h-14 px-6 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-lg shadow-[0_5px_0_0_#4338ca] active:translate-y-1 active:shadow-none transition cursor-pointer"
+            >
+              🔄 Refresh
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-5">
+            {students.map((student, idx) => {
+              const isSelected = student.id === activeStudentId;
+              const colorTheme =
+                AVATAR_CARD_THEMES[idx % AVATAR_CARD_THEMES.length];
+              return (
+                <button
+                  key={student.id}
+                  type="button"
+                  onClick={() => handlePickCandidate(student)}
+                  className={`min-h-44 rounded-3xl border-4 p-5 flex flex-col items-center justify-center gap-3 transition cursor-pointer active:translate-y-1 active:shadow-none ${
+                    isSelected
+                      ? 'bg-indigo-100 border-indigo-500 shadow-[0_8px_0_0_#6366f1]'
+                      : colorTheme
+                  }`}
+                  aria-label={`Select student ${student.name}, ${student.totalStars} stars`}
+                >
+                  <div className="h-20 w-20 rounded-2xl bg-white/80 border-2 border-white flex items-center justify-center shadow-sm">
+                    <StudentAvatarVisual
+                      avatarUrl={student.avatarUrl}
+                      name={student.name}
+                      sizeClass="text-6xl"
+                      imgSizeClass="h-16 w-16"
+                    />
+                  </div>
+                  <span className="text-2xl font-extrabold text-slate-900">
+                    {student.name}
+                  </span>
+                  <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-amber-100 border border-amber-300 text-amber-900 font-bold text-sm">
+                    ⭐ {student.totalStars}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-3 text-xs font-bold text-slate-500">
+          <span className="px-3 py-1 rounded-full bg-slate-100 border border-slate-200">
+            Profiles:{' '}
+            {studentSource === 'module'
+              ? '@/lib/data'
+              : studentSource === 'localStorage'
+              ? 'Admin Local Profiles'
+              : 'Sample Profiles'}
+          </span>
         </div>
       </div>
     </section>
   );
 }
+
+/* ============================================================================
+ * 6B. INTERACTIVE LEARNING ACTIVITIES COMPONENTS
+ *     (Template-driven menu, progress bar, matching, counting, sorting)
+ * ============================================================================ */
 
 function ActivityMenu({
   student,
@@ -1530,22 +1829,52 @@ function SortingActivityView({
   );
 }
 
+/* ============================================================================
+ * 6C. CELEBRATORY STAR REWARD POPUP (Aisar Usm)
+ * ============================================================================ */
+
 function RewardPopupModal({
   summary,
   onPlayAgain,
   onChooseAnother,
+  onSwitchStudent,
 }: {
   summary: SessionSummary;
   onPlayAgain: () => void;
   onChooseAnother: () => void;
+  onSwitchStudent: () => void;
 }) {
-  const { result, activity, savedVia, totalRounds } = summary;
+  const {
+    result,
+    activity,
+    savedVia,
+    totalRounds,
+    studentName,
+    previousStars,
+    newTotalStars,
+    sessionStarsEarned,
+  } = summary;
+
+  const primaryActionRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    primaryActionRef.current?.focus();
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onChooseAnother();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onChooseAnother]);
+
   const heading =
     result.starsEarned === 3
-      ? 'Superstar!'
+      ? `Superstar, ${studentName}!`
       : result.starsEarned === 2
-      ? 'Great Job!'
-      : 'Good Try!';
+      ? `Great Job, ${studentName}!`
+      : `Good Try, ${studentName}!`;
 
   const subMessage =
     result.starsEarned === 3
@@ -1556,6 +1885,15 @@ function RewardPopupModal({
         : `Awesome work finishing all ${totalRounds} rounds!`
       : 'You finished the game. Keep going!';
 
+  const milestoneBadge =
+    result.accuracy === 100
+      ? '🏆 Perfect Score!'
+      : Math.floor(newTotalStars / 10) > Math.floor(previousStars / 10)
+      ? `🎊 ${Math.floor(newTotalStars / 10) * 10} Stars Milestone!`
+      : sessionStarsEarned === result.starsEarned
+      ? '✨ First Stars Today!'
+      : null;
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4"
@@ -1563,84 +1901,142 @@ function RewardPopupModal({
       aria-modal="true"
       aria-labelledby="reward-modal-title"
     >
-      <div className="w-full max-w-xl bg-white border-4 border-amber-400 rounded-[2rem] p-6 sm:p-8 text-center shadow-2xl ppdk-pop">
+      <div className="relative overflow-hidden w-full max-w-xl bg-white border-4 border-amber-400 rounded-[2rem] p-6 sm:p-8 text-center shadow-2xl ppdk-pop">
+        {/* Decorative floating confetti sparkles (disabled in reduced-motion) */}
         <div
-          className="flex items-center justify-center gap-3 mb-4"
-          aria-label={`You earned ${result.starsEarned} out of 3 stars`}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 overflow-hidden"
         >
-          {[1, 2, 3].map((starNumber) => {
-            const earned = starNumber <= result.starsEarned;
-            return (
-              <span
-                key={starNumber}
-                aria-hidden="true"
-                className={`text-6xl sm:text-7xl select-none transition-transform ${
-                  earned
-                    ? 'ppdk-star-bounce drop-shadow-md'
-                    : 'opacity-25 grayscale'
-                }`}
-                style={{
-                  animationDelay: earned ? `${(starNumber - 1) * 140}ms` : '0ms',
-                }}
-              >
-                ⭐
+          {REWARD_CONFETTI_PIECES.map((piece, idx) => (
+            <span
+              key={idx}
+              className="absolute text-2xl sm:text-3xl select-none ppdk-confetti-float"
+              style={{
+                left: piece.left,
+                top: piece.top,
+                animationDelay: piece.delay,
+                animationDuration: piece.duration,
+              }}
+            >
+              {piece.emoji}
+            </span>
+          ))}
+        </div>
+
+        <div className="relative z-10">
+          <div
+            className="flex items-center justify-center gap-3 mb-3"
+            aria-label={`You earned ${result.starsEarned} out of 3 stars`}
+          >
+            {[1, 2, 3].map((starNumber) => {
+              const earned = starNumber <= result.starsEarned;
+              return (
+                <span
+                  key={starNumber}
+                  aria-hidden="true"
+                  className={`text-6xl sm:text-7xl select-none transition-transform ${
+                    earned
+                      ? 'ppdk-star-bounce drop-shadow-md'
+                      : 'opacity-25 grayscale'
+                  }`}
+                  style={{
+                    animationDelay: earned
+                      ? `${(starNumber - 1) * 160}ms`
+                      : '0ms',
+                  }}
+                >
+                  ⭐
+                </span>
+              );
+            })}
+          </div>
+
+          {milestoneBadge && (
+            <div className="mb-3 flex justify-center">
+              <span className="inline-flex items-center gap-1.5 px-4 py-1 rounded-full bg-amber-100 border-2 border-amber-300 text-amber-950 font-extrabold text-sm">
+                {milestoneBadge}
               </span>
-            );
-          })}
-        </div>
+            </div>
+          )}
 
-        <h2
-          id="reward-modal-title"
-          className="text-4xl font-black text-slate-900 mb-1"
-        >
-          {heading}
-        </h2>
-        <p className="text-lg font-semibold text-slate-600 mb-6">{subMessage}</p>
+          <h2
+            id="reward-modal-title"
+            className="text-3xl sm:text-4xl font-black text-slate-900 mb-1"
+          >
+            {heading}
+          </h2>
+          <p className="text-lg font-semibold text-slate-600 mb-5">
+            {subMessage}
+          </p>
 
-        <div className="grid grid-cols-3 gap-3 mb-5">
-          <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-200 p-3">
-            <p className="text-2xl font-black text-emerald-900">
-              {result.accuracy}%
-            </p>
-            <p className="text-xs font-bold text-emerald-800 uppercase">
-              Accuracy
-            </p>
+          {/* Total star counter growth pill */}
+          <div className="mb-5 inline-flex flex-wrap items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-amber-50 border-2 border-amber-300 text-amber-950 font-extrabold text-base sm:text-lg">
+            <span>⭐ {previousStars}</span>
+            <span className="px-2.5 py-0.5 rounded-full bg-emerald-500 text-white text-sm font-black">
+              +{result.starsEarned}
+            </span>
+            <span aria-hidden="true">=</span>
+            <span className="text-xl font-black text-amber-900">
+              {newTotalStars} Total {newTotalStars === 1 ? 'Star' : 'Stars'}!
+            </span>
           </div>
-          <div className="rounded-2xl bg-sky-50 border-2 border-sky-200 p-3">
-            <p className="text-2xl font-black text-sky-900">
-              {result.completionTimeSec}s
-            </p>
-            <p className="text-xs font-bold text-sky-800 uppercase">Time</p>
-          </div>
-          <div className="rounded-2xl bg-violet-50 border-2 border-violet-200 p-3">
-            <p className="text-2xl font-black text-violet-900">
-              {result.attempts}
-            </p>
-            <p className="text-xs font-bold text-violet-800 uppercase">Tries</p>
-          </div>
-        </div>
 
-        <div className="mb-6 flex justify-center">
-          <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold">
-            💾 {activity.title} saved ({result.syncStatus}) ·{' '}
-            {savedVia === 'module' ? 'saveResult()' : 'Offline Queue'}
-          </span>
-        </div>
+          <div className="grid grid-cols-3 gap-3 mb-5">
+            <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-200 p-3">
+              <p className="text-2xl font-black text-emerald-900">
+                {result.accuracy}%
+              </p>
+              <p className="text-xs font-bold text-emerald-800 uppercase">
+                Accuracy
+              </p>
+            </div>
+            <div className="rounded-2xl bg-sky-50 border-2 border-sky-200 p-3">
+              <p className="text-2xl font-black text-sky-900">
+                {result.completionTimeSec}s
+              </p>
+              <p className="text-xs font-bold text-sky-800 uppercase">Time</p>
+            </div>
+            <div className="rounded-2xl bg-violet-50 border-2 border-violet-200 p-3">
+              <p className="text-2xl font-black text-violet-900">
+                {result.attempts}
+              </p>
+              <p className="text-xs font-bold text-violet-800 uppercase">
+                Tries
+              </p>
+            </div>
+          </div>
 
-        <div className="flex flex-col sm:flex-row gap-3">
+          <div className="mb-6 flex justify-center">
+            <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold">
+              💾 {activity.title} saved ({result.syncStatus}) ·{' '}
+              {savedVia === 'module' ? 'saveResult()' : 'Offline Queue'}
+            </span>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-3">
+            <button
+              ref={primaryActionRef}
+              type="button"
+              onClick={onPlayAgain}
+              className="flex-1 min-h-16 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 border-2 border-emerald-700 text-white font-extrabold text-lg sm:text-xl shadow-[0_6px_0_0_#047857] active:translate-y-1 active:shadow-none transition cursor-pointer"
+            >
+              🔄 Play Again
+            </button>
+            <button
+              type="button"
+              onClick={onChooseAnother}
+              className="flex-1 min-h-16 px-5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 border-2 border-indigo-700 text-white font-extrabold text-lg sm:text-xl shadow-[0_6px_0_0_#4338ca] active:translate-y-1 active:shadow-none transition cursor-pointer"
+            >
+              🎮 Choose Another Activity
+            </button>
+          </div>
+
           <button
             type="button"
-            onClick={onPlayAgain}
-            className="flex-1 min-h-16 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 border-2 border-emerald-700 text-white font-extrabold text-lg sm:text-xl shadow-[0_6px_0_0_#047857] active:translate-y-1 active:shadow-none transition cursor-pointer"
+            onClick={onSwitchStudent}
+            className="mt-4 min-h-12 px-4 rounded-xl text-sm font-bold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer"
           >
-            🔄 Play Again
-          </button>
-          <button
-            type="button"
-            onClick={onChooseAnother}
-            className="flex-1 min-h-16 px-5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 border-2 border-indigo-700 text-white font-extrabold text-lg sm:text-xl shadow-[0_6px_0_0_#4338ca] active:translate-y-1 active:shadow-none transition cursor-pointer"
-          >
-            🎮 Choose Another Activity
+            👋 Done? Switch Student
           </button>
         </div>
       </div>
@@ -1662,10 +2058,13 @@ const INITIAL_FEEDBACK: FeedbackState = {
 export default function StudentPage() {
   const isOnline = useOnlineStatus();
 
+  // Student Login & Session state (Aisar Usm)
   const [students, setStudents] = useState<Student[]>(MOCK_STUDENTS);
+  const [studentSource, setStudentSource] = useState<StudentSource>('mock');
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(
     null
   );
+  const [sessionStarsEarned, setSessionStarsEarned] = useState(0);
 
   // Template-driven activities loaded from `@/lib/data` or `localStorage`
   const [activities, setActivities] = useState<Activity[]>([]);
@@ -1702,42 +2101,63 @@ export default function StudentPage() {
     }
   }, []);
 
+  const refreshStudents = useCallback((): Student[] => {
+    const loaded = loadStudents();
+    const savedStars = readStudentStarTotals();
+    const merged = loaded.students.map((stu) => ({
+      ...stu,
+      totalStars:
+        typeof savedStars[stu.id] === 'number'
+          ? savedStars[stu.id]
+          : stu.totalStars,
+    }));
+    setStudents(merged);
+    setStudentSource(loaded.source);
+    return merged;
+  }, []);
+
   const refreshActivities = useCallback(() => {
     const loaded = loadTeacherActivities();
     setActivities(loaded.activities);
     setActivitySource(loaded.source);
   }, []);
 
-  // Hydrate activities, offline queue, and star totals on client mount
+  // Hydrate students, active login session, activities, and offline queue on mount
   useEffect(() => {
     const rafId = window.requestAnimationFrame(() => {
       refreshActivities();
       setLocalQueue(readLocalQueue());
 
-      const savedStars = readStudentStarTotals();
-      setStudents(
-        MOCK_STUDENTS.map((stu) => ({
-          ...stu,
-          totalStars:
-            typeof savedStars[stu.id] === 'number'
-              ? savedStars[stu.id]
-              : stu.totalStars,
-        }))
-      );
-
-      // TODO(integration): Restore active student from Picture Login session if desired.
-      // const savedId = window.localStorage.getItem(STORAGE_KEYS.selectedStudentId);
-      // if (savedId && MOCK_STUDENTS.some((s) => s.id === savedId)) {
-      //   setSelectedStudentId(savedId);
-      // }
+      const loadedStudents = refreshStudents();
+      const savedStudentId = readSavedStudentId();
+      if (savedStudentId) {
+        if (loadedStudents.some((stu) => stu.id === savedStudentId)) {
+          setSelectedStudentId(savedStudentId);
+        } else {
+          clearSavedStudentId();
+        }
+      }
     });
 
-    // Sync updates if Teacher Dashboard saves new activities in another tab
+    // Keep in sync if Teacher/Admin updates profiles, stars, or activities in another tab
     const handleStorageChange = (event: StorageEvent) => {
       if (event.key === STORAGE_KEYS.activities) {
         refreshActivities();
       } else if (event.key === STORAGE_KEYS.resultsQueue) {
         setLocalQueue(readLocalQueue());
+      } else if (
+        event.key === STORAGE_KEYS.students ||
+        event.key === STORAGE_KEYS.studentStars
+      ) {
+        const updatedStudents = refreshStudents();
+        const savedId = readSavedStudentId();
+        if (savedId && !updatedStudents.some((stu) => stu.id === savedId)) {
+          clearSavedStudentId();
+          setSelectedStudentId(null);
+        }
+      } else if (event.key === STORAGE_KEYS.selectedStudentId) {
+        setSelectedStudentId(readSavedStudentId());
+        setSessionStarsEarned(0);
       }
     };
     window.addEventListener('storage', handleStorageChange);
@@ -1747,7 +2167,7 @@ export default function StudentPage() {
       window.removeEventListener('storage', handleStorageChange);
       clearPendingTimer();
     };
-  }, [clearPendingTimer, refreshActivities]);
+  }, [clearPendingTimer, refreshActivities, refreshStudents]);
 
   const selectedStudent = useMemo(
     () => students.find((s) => s.id === selectedStudentId) ?? null,
@@ -1781,11 +2201,8 @@ export default function StudentPage() {
     (student: Student) => {
       playFeedbackTone('tap', soundEnabled);
       setSelectedStudentId(student.id);
-      try {
-        window.localStorage.setItem(STORAGE_KEYS.selectedStudentId, student.id);
-      } catch {
-        // Ignore storage errors
-      }
+      setSessionStarsEarned(0);
+      writeSavedStudentId(student.id);
       speakPrompt(`Hello ${student.name}! Pick a game to play.`, soundEnabled);
     },
     [soundEnabled]
@@ -1793,14 +2210,20 @@ export default function StudentPage() {
 
   const handleSwitchStudent = useCallback(() => {
     clearPendingTimer();
+    playFeedbackTone('tap', soundEnabled);
+    clearSavedStudentId();
     setActiveActivity(null);
     setRounds([]);
+    setCurrentRoundIndex(0);
+    setAttempts(0);
+    setCorrectCount(0);
     setSessionSummary(null);
     setFeedback(INITIAL_FEEDBACK);
     setTriedWrongIds([]);
     setIsRoundLocked(false);
+    setSessionStarsEarned(0);
     setSelectedStudentId(null);
-  }, [clearPendingTimer]);
+  }, [clearPendingTimer, soundEnabled]);
 
   const handleBackToMenu = useCallback(() => {
     clearPendingTimer();
@@ -1955,8 +2378,11 @@ export default function StudentPage() {
           ...prev.filter((item) => item.recordId !== result.recordId),
         ]);
 
-        const updatedStars = selectedStudent.totalStars + starsEarned;
+        const previousStars = selectedStudent.totalStars;
+        const updatedStars = previousStars + starsEarned;
+        const nextSessionStars = sessionStarsEarned + starsEarned;
         writeStudentStarTotal(selectedStudent.id, updatedStars);
+        setSessionStarsEarned(nextSessionStars);
         setStudents((prev) =>
           prev.map((stu) =>
             stu.id === selectedStudent.id
@@ -1979,6 +2405,10 @@ export default function StudentPage() {
           correctCount: nextCorrect,
           totalRounds: rounds.length,
           savedVia,
+          studentName: selectedStudent.name,
+          previousStars,
+          newTotalStars: updatedStars,
+          sessionStarsEarned: nextSessionStars,
         });
       }, 900);
     },
@@ -1992,6 +2422,7 @@ export default function StudentPage() {
       isRoundLocked,
       rounds,
       selectedStudent,
+      sessionStarsEarned,
       soundEnabled,
     ]
   );
@@ -2015,11 +2446,16 @@ export default function StudentPage() {
           60% { transform: scale(1.18) rotate(6deg); opacity: 1; }
           100% { transform: scale(1) rotate(0deg); opacity: 1; }
         }
+        @keyframes ppdkConfettiFloat {
+          0%, 100% { transform: translateY(0) rotate(0deg) scale(1); opacity: 0.9; }
+          50% { transform: translateY(-10px) rotate(12deg) scale(1.12); opacity: 1; }
+        }
         .ppdk-shake { animation: ppdkShake 0.32s ease-in-out; }
         .ppdk-pop { animation: ppdkPop 0.25s ease-out; }
         .ppdk-star-bounce { animation: ppdkStarBounce 0.55s cubic-bezier(0.22, 1, 0.36, 1) both; }
+        .ppdk-confetti-float { animation: ppdkConfettiFloat 2.4s ease-in-out infinite; }
         @media (prefers-reduced-motion: reduce) {
-          .ppdk-shake, .ppdk-pop, .ppdk-star-bounce {
+          .ppdk-shake, .ppdk-pop, .ppdk-star-bounce, .ppdk-confetti-float {
             animation: none !important;
           }
         }
@@ -2027,6 +2463,7 @@ export default function StudentPage() {
 
       <StatusHeader
         student={selectedStudent}
+        sessionStarsEarned={sessionStarsEarned}
         onSwitchStudent={handleSwitchStudent}
         onBackToMenu={handleBackToMenu}
         showBackButton={Boolean(activeActivity)}
@@ -2040,8 +2477,11 @@ export default function StudentPage() {
         {!selectedStudent ? (
           <StudentAvatarPicker
             students={students}
+            studentSource={studentSource}
             activeStudentId={selectedStudentId}
+            soundEnabled={soundEnabled}
             onSelect={handleSelectStudent}
+            onRefreshStudents={refreshStudents}
           />
         ) : !activeActivity || !currentRound ? (
           <ActivityMenu
@@ -2113,6 +2553,7 @@ export default function StudentPage() {
           summary={sessionSummary}
           onPlayAgain={() => handleStartActivity(sessionSummary.activity)}
           onChooseAnother={handleBackToMenu}
+          onSwitchStudent={handleSwitchStudent}
         />
       )}
     </div>

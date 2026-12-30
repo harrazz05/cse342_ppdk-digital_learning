@@ -1,5 +1,7 @@
 'use client';
 
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   useCallback,
   useEffect,
@@ -7,9 +9,15 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type FormEvent,
 } from 'react';
 import * as dataModule from '@/lib/data';
 import type { ActivityResult, Domain, Student } from '@/lib/data';
+import {
+  AUTHORIZED_STUDENTS_STORAGE_KEY,
+  isTeacherCodeValid,
+  readAuthorizedStudents,
+} from '@/lib/student-profiles';
 
 /* ============================================================================
  * 1. TYPES & INTERFACES
@@ -171,17 +179,6 @@ const FORMAT_THEMES: Record<ActivityFormat, FormatTheme> = {
 const SORTING_BUCKET_STYLES: [string, string] = [
   'bg-rose-50 border-rose-400 text-rose-950 shadow-[0_6px_0_0_#fb7185] hover:bg-rose-100',
   'bg-violet-50 border-violet-400 text-violet-950 shadow-[0_6px_0_0_#a78bfa] hover:bg-violet-100',
-];
-
-/**
- * TODO(integration): Replace MOCK_STUDENTS with active student profiles
- * from the Picture-Based Login module (or exported from `@/lib/data.ts`).
- */
-const MOCK_STUDENTS: Student[] = [
-  { id: 'stu-01', name: 'Aina', avatarUrl: '🦋', totalStars: 6 },
-  { id: 'stu-02', name: 'Adam', avatarUrl: '🦁', totalStars: 9 },
-  { id: 'stu-03', name: 'Mei', avatarUrl: '🐼', totalStars: 4 },
-  { id: 'stu-04', name: 'Raju', avatarUrl: '🐬', totalStars: 12 },
 ];
 
 /**
@@ -691,6 +688,7 @@ function StudentAvatarVisual({
 
 function StatusHeader({
   student,
+  onLogout,
   onSwitchStudent,
   onBackToMenu,
   showBackButton,
@@ -700,6 +698,7 @@ function StatusHeader({
   pendingCount,
 }: {
   student: Student | null;
+  onLogout: () => void;
   onSwitchStudent: () => void;
   onBackToMenu: () => void;
   showBackButton: boolean;
@@ -808,6 +807,18 @@ function StatusHeader({
               {soundEnabled ? 'Sound On' : 'Muted'}
             </span>
           </button>
+
+          <button
+            type="button"
+            onClick={onLogout}
+            aria-label="Log out and return to sign in"
+            className="min-h-16 rounded-2xl border-2 border-rose-300 bg-rose-50 px-3 font-bold text-rose-900 transition hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700"
+          >
+            <span aria-hidden="true" className="mr-1">
+              ↪
+            </span>
+            <span>Log out</span>
+          </button>
         </div>
       </div>
 
@@ -844,6 +855,21 @@ function StudentAvatarPicker({
   activeStudentId: string | null;
   onSelect: (student: Student) => void;
 }) {
+  const [accessCode, setAccessCode] = useState('');
+  const [isCodeAccepted, setIsCodeAccepted] = useState(false);
+  const [codeError, setCodeError] = useState('');
+
+  function handleAccessCodeSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!isTeacherCodeValid(accessCode)) {
+      setCodeError('That access code is not valid. Please ask your teacher.');
+      return;
+    }
+
+    setCodeError('');
+    setIsCodeAccepted(true);
+  }
+
   return (
     <section
       aria-labelledby="avatar-picker-title"
@@ -857,41 +883,97 @@ function StudentAvatarPicker({
           id="avatar-picker-title"
           className="text-3xl sm:text-4xl font-extrabold text-slate-900 mb-2"
         >
-          Tap Your Picture!
+          {isCodeAccepted ? 'Tap Your Picture!' : 'Enter Your Access Code'}
         </h1>
         <p className="text-lg font-medium text-slate-600 mb-8">
-          Pick your avatar to start playing.
+          {isCodeAccepted
+            ? 'Choose your picture to start playing.'
+            : 'Ask your teacher for the code to unlock picture login.'}
         </p>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-5">
-          {students.map((student) => {
-            const isSelected = student.id === activeStudentId;
-            return (
-              <button
-                key={student.id}
-                type="button"
-                onClick={() => onSelect(student)}
-                className={`min-h-40 rounded-3xl border-4 p-5 flex flex-col items-center justify-center gap-3 transition cursor-pointer active:translate-y-1 active:shadow-none ${isSelected
-                  ? 'bg-indigo-100 border-indigo-500 shadow-[0_8px_0_0_#6366f1]'
-                  : 'bg-slate-50 border-slate-300 hover:bg-indigo-50 hover:border-indigo-400 shadow-[0_8px_0_0_#cbd5e1]'
-                  }`}
-                aria-label={`Select student ${student.name}, ${student.totalStars} stars`}
+        {!isCodeAccepted ? (
+          <form
+            onSubmit={handleAccessCodeSubmit}
+            className="mx-auto max-w-xl rounded-2xl border-2 border-indigo-200 bg-indigo-50 p-6"
+          >
+            <label
+              htmlFor="picture-login-access-code"
+              className="mb-2 block text-left text-base font-bold text-slate-800"
+            >
+              Access code
+            </label>
+            <input
+              id="picture-login-access-code"
+              value={accessCode}
+              onChange={(event) => setAccessCode(event.target.value)}
+              required
+              autoComplete="off"
+              autoCapitalize="characters"
+              className="min-h-14 w-full rounded-xl border-2 border-slate-300 bg-white px-4 text-center font-mono text-lg font-bold uppercase tracking-widest outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-200"
+              placeholder="Enter your teacher's code"
+            />
+            <button
+              type="submit"
+              className="mt-4 min-h-14 w-full rounded-xl bg-indigo-600 px-5 py-3 text-lg font-bold text-white hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-indigo-700"
+            >
+              Unlock picture login
+            </button>
+            {codeError && (
+              <p role="alert" className="mt-3 text-sm font-semibold text-rose-700">
+                {codeError}
+              </p>
+            )}
+          </form>
+        ) : (
+          students.length === 0 ? (
+            <div className="mx-auto max-w-xl rounded-2xl border-2 border-dashed border-indigo-200 bg-indigo-50 p-6">
+              <p className="text-lg font-bold text-slate-800">
+                No picture profiles are registered yet.
+              </p>
+              <p className="mt-2 text-base text-slate-600">
+                Create a student account using your teacher code, then return
+                here to choose your picture.
+              </p>
+              <Link
+                href="/student/account"
+                className="mt-5 inline-flex min-h-12 items-center justify-center rounded-xl bg-indigo-600 px-5 py-3 font-bold text-white hover:bg-indigo-700"
               >
-                <StudentAvatarVisual
-                  avatarUrl={student.avatarUrl}
-                  name={student.name}
-                  sizeClass="text-6xl"
-                />
-                <span className="text-2xl font-extrabold text-slate-900">
-                  {student.name}
-                </span>
-                <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-amber-100 border border-amber-300 text-amber-900 font-bold text-sm">
-                  ⭐ {student.totalStars}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+                Go to student account
+              </Link>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 sm:gap-5">
+              {students.map((student) => {
+                const isSelected = student.id === activeStudentId;
+                return (
+                  <button
+                    key={student.id}
+                    type="button"
+                    onClick={() => onSelect(student)}
+                    className={`min-h-40 rounded-3xl border-4 p-5 flex flex-col items-center justify-center gap-3 transition cursor-pointer active:translate-y-1 active:shadow-none ${
+                      isSelected
+                        ? 'bg-indigo-100 border-indigo-500 shadow-[0_8px_0_0_#6366f1]'
+                        : 'bg-slate-50 border-slate-300 hover:bg-indigo-50 hover:border-indigo-400 shadow-[0_8px_0_0_#cbd5e1]'
+                    }`}
+                    aria-label={`Select student ${student.name}, ${student.totalStars} stars`}
+                  >
+                    <StudentAvatarVisual
+                      avatarUrl={student.avatarUrl}
+                      name={student.name}
+                      sizeClass="text-6xl"
+                    />
+                    <span className="text-2xl font-extrabold text-slate-900">
+                      {student.name}
+                    </span>
+                    <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-amber-100 border border-amber-300 text-amber-900 font-bold text-sm">
+                      ⭐ {student.totalStars}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )
+        )}
       </div>
     </section>
   );
@@ -1638,12 +1720,15 @@ const INITIAL_FEEDBACK: FeedbackState = {
 };
 
 export default function StudentPage() {
+  const router = useRouter();
   const isOnline = useOnlineStatus();
 
-  const [students, setStudents] = useState<Student[]>(MOCK_STUDENTS);
+  const [students, setStudents] = useState<Student[]>([]);
+  const [studentProfilesError, setStudentProfilesError] = useState('');
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(
     null
   );
+  const [pictureLoginAttempt, setPictureLoginAttempt] = useState(0);
 
   // Template-driven activities loaded from `@/lib/data` or `localStorage`
   const [activities, setActivities] = useState<Activity[]>([]);
@@ -1693,21 +1778,37 @@ export default function StudentPage() {
       setLocalQueue(readLocalQueue());
 
       const savedStars = readStudentStarTotals();
-      setStudents(
-        MOCK_STUDENTS.map((stu) => ({
-          ...stu,
-          totalStars:
-            typeof savedStars[stu.id] === 'number'
-              ? savedStars[stu.id]
-              : stu.totalStars,
-        }))
-      );
-
-      // TODO(integration): Restore active student from Picture Login session if desired.
-      // const savedId = window.localStorage.getItem(STORAGE_KEYS.selectedStudentId);
-      // if (savedId && MOCK_STUDENTS.some((s) => s.id === savedId)) {
-      //   setSelectedStudentId(savedId);
-      // }
+      try {
+        const authorizedStudents = readAuthorizedStudents();
+        setStudents(
+          authorizedStudents.map((student) => ({
+            ...student,
+            totalStars:
+              typeof savedStars[student.id] === 'number'
+                ? savedStars[student.id]
+                : student.totalStars,
+          }))
+        );
+        const accountLoginStudentId = window.localStorage.getItem(
+          'ppdk_student_account_login_id'
+        );
+        if (
+          accountLoginStudentId &&
+          authorizedStudents.some(
+            (student) => student.id === accountLoginStudentId
+          )
+        ) {
+          setSelectedStudentId(accountLoginStudentId);
+        }
+        window.localStorage.removeItem('ppdk_student_account_login_id');
+        setStudentProfilesError('');
+      } catch (error) {
+        setStudentProfilesError(
+          error instanceof Error
+            ? error.message
+            : 'Unable to load authorized student profiles.'
+        );
+      }
     });
 
     // Sync updates if Teacher Dashboard saves new activities in another tab
@@ -1716,6 +1817,26 @@ export default function StudentPage() {
         refreshActivities();
       } else if (event.key === STORAGE_KEYS.resultsQueue) {
         setLocalQueue(readLocalQueue());
+      } else if (event.key === AUTHORIZED_STUDENTS_STORAGE_KEY) {
+        try {
+          const savedStars = readStudentStarTotals();
+          setStudents(
+            readAuthorizedStudents().map((student) => ({
+              ...student,
+              totalStars:
+                typeof savedStars[student.id] === 'number'
+                  ? savedStars[student.id]
+                  : student.totalStars,
+            }))
+          );
+          setStudentProfilesError('');
+        } catch (error) {
+          setStudentProfilesError(
+            error instanceof Error
+              ? error.message
+              : 'Unable to load authorized student profiles.'
+          );
+        }
       }
     };
     window.addEventListener('storage', handleStorageChange);
@@ -1778,7 +1899,34 @@ export default function StudentPage() {
     setTriedWrongIds([]);
     setIsRoundLocked(false);
     setSelectedStudentId(null);
+    setPictureLoginAttempt((attempt) => attempt + 1);
+    try {
+      window.localStorage.removeItem(STORAGE_KEYS.selectedStudentId);
+    } catch {
+      // Ignore storage errors
+    }
   }, [clearPendingTimer]);
+
+  const handleLogout = useCallback(() => {
+    clearPendingTimer();
+    setActiveActivity(null);
+    setRounds([]);
+    setCurrentRoundIndex(0);
+    setSessionSummary(null);
+    setFeedback(INITIAL_FEEDBACK);
+    setTriedWrongIds([]);
+    setIsRoundLocked(false);
+    setSelectedStudentId(null);
+    setAttempts(0);
+    setCorrectCount(0);
+    try {
+      window.localStorage.removeItem(STORAGE_KEYS.selectedStudentId);
+      window.localStorage.removeItem('ppdk_student_account_login_id');
+    } catch {
+      // Session state is cleared in memory even if browser storage is unavailable.
+    }
+    router.push('/');
+  }, [clearPendingTimer, router]);
 
   const handleBackToMenu = useCallback(() => {
     clearPendingTimer();
@@ -2004,6 +2152,7 @@ export default function StudentPage() {
 
       <StatusHeader
         student={selectedStudent}
+        onLogout={handleLogout}
         onSwitchStudent={handleSwitchStudent}
         onBackToMenu={handleBackToMenu}
         showBackButton={Boolean(activeActivity)}
@@ -2014,8 +2163,14 @@ export default function StudentPage() {
       />
 
       <main className="flex-1 flex flex-col">
+        {studentProfilesError && !selectedStudent && (
+          <p role="alert" className="mx-auto mt-4 w-full max-w-4xl rounded-xl bg-rose-50 p-4 text-rose-800">
+            {studentProfilesError}
+          </p>
+        )}
         {!selectedStudent ? (
           <StudentAvatarPicker
+            key={pictureLoginAttempt}
             students={students}
             activeStudentId={selectedStudentId}
             onSelect={handleSelectStudent}

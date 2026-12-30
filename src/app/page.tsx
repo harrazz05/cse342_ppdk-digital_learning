@@ -25,39 +25,6 @@ export default function Home() {
   const [syncMessage, setSyncMessage] = useState('');
   const [role, setRole] = useState<Role>('student');
   const [staffNotice, setStaffNotice] = useState('');
-import { useCallback, useEffect, useState } from 'react';
-import { getPendingRecords, initializeData, syncPendingRecords } from '@/lib/data';
-
-function LearningScene() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 480 210" className="w-full" fill="none">
-      <circle cx="375" cy="64" r="40" fill="#ffce50" />
-      <path fill="white" d="M28 83a19 19 0 0 1 20-19 30 30 0 0 1 58 4 16 16 0 0 1 18 15zM342 93a20 20 0 0 1 23-18 28 28 0 0 1 54-3 21 21 0 0 1 25 21z"/>
-      <path fill="#76d8b2" d="M0 120Q145 108 274 210H0z"/>
-      <path fill="#49c799" d="M480 112Q355 106 180 210h300z"/>
-      <path fill="#139380" d="M0 171Q105 143 241 180T480 165v45H0z"/>
-      <ellipse cx="239" cy="181" rx="126" ry="12" fill="#116766" opacity=".55"/>
-      <g stroke="#173866" strokeWidth="6" strokeLinejoin="round" strokeLinecap="round">
-        <path fill="#4086fa" d="M120 55q64-8 120 19 58-27 120-19v121q-70-10-120 7-50-17-120-7z"/>
-        <path fill="#fffdf3" d="M132 38q60-8 108 24 48-32 108-24v122q-60-10-108 17-48-27-108-17z"/>
-        <path d="M240 64v109" stroke="#d9d9cc" strokeWidth="4"/>
-        <path fill="#ff806b" d="M282 44v44l15-13 14 9V37z" strokeWidth="4"/>
-        <path d="M224 126q16 20 32 0"/>
-      </g>
-      <g fill="#173866"><ellipse cx="197" cy="105" rx="7" ry="10"/><ellipse cx="283" cy="105" rx="7" ry="10"/></g>
-      <g fill="#ffad95"><ellipse cx="177" cy="123" rx="13" ry="7"/><ellipse cx="303" cy="123" rx="13" ry="7"/></g>
-      <path fill="#ffb72f" d="m175 0 6 14 15 5-15 6-6 15-6-15-15-6 15-5zM78 106l6 14 14 6-14 5-6 15-5-15-15-5 15-6z"/>
-    </svg>
-  );
-}
-
-const focus = 'focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-blue-800';
-
-export default function Home() {
-  const [online, setOnline] = useState<boolean | null>(null);
-  const [pending, setPending] = useState<number | null>(null);
-  const [message, setMessage] = useState('');
-
   const refresh = useCallback((sync: boolean, manual = false) => {
     const connected = navigator.onLine;
     setOnline(connected);
@@ -96,18 +63,15 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    const previousTitle = document.title;
-    document.title = 'PPDK USM Digital Learning Platform';
     const reconnect = () => refresh(true);
     const update = () => refresh(false);
-    const frame = window.requestAnimationFrame(reconnect);
+    const frameId = window.requestAnimationFrame(reconnect);
     window.addEventListener('online', reconnect);
     window.addEventListener('offline', update);
     window.addEventListener('storage', update);
     window.addEventListener('pageshow', reconnect);
     return () => {
-      document.title = previousTitle;
-      window.cancelAnimationFrame(frame);
+      window.cancelAnimationFrame(frameId);
       window.removeEventListener('online', reconnect);
       window.removeEventListener('offline', update);
       window.removeEventListener('storage', update);

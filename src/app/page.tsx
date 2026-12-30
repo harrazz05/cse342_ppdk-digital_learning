@@ -2,8 +2,13 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { DEMO_STAFF_ACCOUNTS } from '@/lib/demo-staff-accounts';
+import {
+  getPendingRecords,
+  initializeData,
+  syncPendingRecords,
+} from '@/lib/data';
 
 type Role = 'student' | 'teacher' | 'admin';
 
@@ -15,8 +20,65 @@ const ROLES: { id: Role; label: string; icon: string }[] = [
 
 export default function Home() {
   const router = useRouter();
+  const [online, setOnline] = useState<boolean | null>(null);
+  const [pending, setPending] = useState<number | null>(null);
+  const [syncMessage, setSyncMessage] = useState('');
   const [role, setRole] = useState<Role>('student');
   const [staffNotice, setStaffNotice] = useState('');
+
+  const refresh = useCallback((sync: boolean, manual = false) => {
+    const connected = navigator.onLine;
+    setOnline(connected);
+    try {
+      initializeData();
+      setPending(getPendingRecords().length);
+      if (!sync || !connected) {
+        setSyncMessage('');
+        return;
+      }
+
+      try {
+        const saved = syncPendingRecords();
+        const remaining = getPendingRecords().length;
+        setPending(remaining);
+        if (remaining > 0) {
+          setSyncMessage('Some results are still waiting. Try again.');
+        } else if (saved > 0) {
+          setSyncMessage(
+            `Synced ${saved} ${saved === 1 ? 'result' : 'results'} on this device.`
+          );
+        } else {
+          setSyncMessage(manual ? 'All results are up to date.' : '');
+        }
+      } catch {
+        setSyncMessage(
+          'Sync failed. Results are still on this device. Try again.'
+        );
+      }
+    } catch {
+      setPending(null);
+      setSyncMessage(
+        'Cannot read or initialize local data. Check browser storage before playing.'
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    const reconnect = () => refresh(true);
+    const update = () => refresh(false);
+    const frameId = window.requestAnimationFrame(reconnect);
+    window.addEventListener('online', reconnect);
+    window.addEventListener('offline', update);
+    window.addEventListener('storage', update);
+    window.addEventListener('pageshow', reconnect);
+    return () => {
+      window.cancelAnimationFrame(frameId);
+      window.removeEventListener('online', reconnect);
+      window.removeEventListener('offline', update);
+      window.removeEventListener('storage', update);
+      window.removeEventListener('pageshow', reconnect);
+    };
+  }, [refresh]);
 
   function handleStaffSignIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -53,7 +115,32 @@ export default function Home() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#f5f3fa] px-4 py-8 text-slate-800 sm:px-8">
+    <main className="flex min-h-screen flex-col items-center justify-center gap-5 bg-[#f5f3fa] px-4 py-5 text-slate-800 sm:px-8">
+      <header className="flex w-full max-w-6xl items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#392268] text-2xl text-white">
+            ✦
+          </span>
+          <p className="text-lg font-extrabold leading-tight text-slate-900">
+            PPDK USM
+            <span className="block text-xs font-medium text-slate-600">
+              Digital Learning Platform
+            </span>
+          </p>
+        </div>
+        <span
+          role="status"
+          className={`flex shrink-0 items-center gap-2 rounded-full px-3 py-2 text-sm font-bold ${
+            online
+              ? 'bg-emerald-100 text-emerald-900'
+              : 'bg-amber-100 text-amber-950'
+          }`}
+        >
+          <span className="h-2.5 w-2.5 rounded-full bg-current" />
+          {online === null ? 'Checking' : online ? 'Online' : 'Offline'}
+        </span>
+      </header>
+
       <div className="grid w-full max-w-6xl overflow-hidden rounded-[2rem] bg-white shadow-[0_24px_80px_-32px_rgba(54,35,92,0.3)] md:min-h-[690px] md:grid-cols-[0.88fr_1.12fr]">
         <aside className="relative flex min-h-64 flex-col justify-between overflow-hidden bg-[#392268] p-8 text-white sm:p-10 md:p-12">
           <div className="absolute -right-20 -top-20 h-64 w-64 rounded-full border-[36px] border-white/5" />
@@ -263,6 +350,30 @@ export default function Home() {
           </p>
         </section>
       </div>
+      <footer className="w-full max-w-6xl border-t border-slate-300 pt-4 text-sm text-slate-700">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="font-bold">
+              {pending === null
+                ? 'Pending count unavailable'
+                : `${pending} pending`}
+            </p>
+            <p>Simulated sync · This device only</p>
+          </div>
+          <button
+            type="button"
+            disabled={!online}
+            onClick={() => refresh(true, true)}
+            className="min-h-12 cursor-pointer rounded-xl border border-slate-400 bg-white px-5 font-bold hover:bg-indigo-50 disabled:cursor-default disabled:bg-slate-100 disabled:text-slate-600"
+          >
+            Sync now
+          </button>
+        </div>
+        <p role="status" className="mt-2 min-h-5">
+          {syncMessage ||
+            (online === false && 'Sync will retry when you reconnect.')}
+        </p>
+      </footer>
     </main>
   );
 }

@@ -60,10 +60,10 @@ export interface Activity {
 }
 
 const students: Student[] = [
-  { id: 'stu-01', name: 'Aina', avatarUrl: '??', totalStars: 6 },
-  { id: 'stu-02', name: 'Adam', avatarUrl: '??', totalStars: 9 },
-  { id: 'stu-03', name: 'Mei', avatarUrl: '??', totalStars: 4 },
-  { id: 'stu-04', name: 'Raju', avatarUrl: '??', totalStars: 12 },
+  { id: 'stu-01', name: 'Aina', avatarUrl: '🦋', totalStars: 6 },
+  { id: 'stu-02', name: 'Adam', avatarUrl: '🦁', totalStars: 9 },
+  { id: 'stu-03', name: 'Mei', avatarUrl: '🐼', totalStars: 4 },
+  { id: 'stu-04', name: 'Raju', avatarUrl: '🐬', totalStars: 12 },
 ];
 
 const activities: Activity[] = [
@@ -75,10 +75,10 @@ const activities: Activity[] = [
     description: 'Read the word and tap the matching picture.',
     prompt: 'APPLE',
     options: [
-      { id: 'apple', label: 'Apple', emoji: '??' },
-      { id: 'bus', label: 'Bus', emoji: '??' },
-      { id: 'dog', label: 'Dog', emoji: '??' },
-      { id: 'star', label: 'Star', emoji: '?' },
+      { id: 'apple', label: 'Apple', emoji: '🍎' },
+      { id: 'bus', label: 'Bus', emoji: '🚌' },
+      { id: 'dog', label: 'Dog', emoji: '🐶' },
+      { id: 'star', label: 'Star', emoji: '⭐' },
     ],
     correctAnswer: 'apple',
   },
@@ -89,7 +89,7 @@ const activities: Activity[] = [
     format: 'counting',
     description: 'Count each star and tap the right number.',
     prompt: 'How many stars?',
-    itemEmoji: '?',
+    itemEmoji: '⭐',
     itemLabel: 'stars',
     targetCount: 5,
     numberOptions: [3, 4, 5, 6],
@@ -102,13 +102,13 @@ const activities: Activity[] = [
     description: 'Sort each picture into the right basket.',
     prompt: 'Where does this belong?',
     categories: [
-      { id: 'fruits', label: 'Fruits', emoji: '??' },
-      { id: 'animals', label: 'Animals', emoji: '??' },
+      { id: 'fruits', label: 'Fruits', emoji: '🍎' },
+      { id: 'animals', label: 'Animals', emoji: '🐾' },
     ],
     items: [
-      { id: 'banana', label: 'Banana', emoji: '??', categoryId: 'fruits' },
-      { id: 'dog', label: 'Dog', emoji: '??', categoryId: 'animals' },
-      { id: 'grapes', label: 'Grapes', emoji: '??', categoryId: 'fruits' },
+      { id: 'banana', label: 'Banana', emoji: '🍌', categoryId: 'fruits' },
+      { id: 'dog', label: 'Dog', emoji: '🐶', categoryId: 'animals' },
+      { id: 'grapes', label: 'Grapes', emoji: '🍇', categoryId: 'fruits' },
     ],
   },
 
@@ -119,8 +119,8 @@ const activities: Activity[] = [
     format: 'matching',
     prompt: 'I am thirsty. What do I need?',
     options: [
-      { id: 'water', label: 'Water', emoji: '??' },
-      { id: 'book', label: 'Book', emoji: '??' },
+      { id: 'water', label: 'Water', emoji: '🥛' },
+      { id: 'book', label: 'Book', emoji: '📘' },
     ],
     correctAnswer: 'water',
   },
@@ -131,8 +131,8 @@ const activities: Activity[] = [
     format: 'matching',
     prompt: 'How can we greet a friend?',
     options: [
-      { id: 'sleep', label: 'Sleep', emoji: '??' },
-      { id: 'wave', label: 'Wave', emoji: '??' },
+      { id: 'sleep', label: 'Sleep', emoji: '😴' },
+      { id: 'wave', label: 'Wave', emoji: '👋' },
     ],
     correctAnswer: 'wave',
   },

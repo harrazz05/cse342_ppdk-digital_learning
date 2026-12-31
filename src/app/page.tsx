@@ -1,9 +1,10 @@
 'use client';
 
+import { GoogleSignIn } from './google-sign-in';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { cloudEnabled, cloudError, login, logout } from '@/lib/firebase';
+import { cloudEnabled, cloudError, login, logout, signInMessage } from '@/lib/firebase';
 import { DEMO_STAFF_ACCOUNTS, matchesDemo } from '@/lib/demo-staff-accounts';
 import {
   getPendingRecords,
@@ -89,7 +90,7 @@ export default function Home() {
 
   async function handleStaffSignIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (role !== 'teacher' && role !== 'admin') return;
+    if (busy || (role !== 'teacher' && role !== 'admin')) return;
 
     const formData = new FormData(event.currentTarget);
     const email = String(formData.get('identity') ?? '')
@@ -102,7 +103,7 @@ export default function Home() {
         await login(email, password, role);
         router.push('/' + role);
       } catch (error) {
-        setStaffNotice(cloudError(error));
+        setStaffNotice(signInMessage(error));
       } finally {
         setBusy(false);
       }
@@ -220,6 +221,7 @@ export default function Home() {
                 <button
                   key={item.id}
                   type="button"
+                  disabled={busy}
                   aria-pressed={isSelected}
                   onClick={() => selectRole(item.id)}
                   className={`flex min-h-24 flex-col items-center justify-center gap-2 rounded-2xl border-2 px-2 py-3 text-center transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7155a3] ${
@@ -250,7 +252,7 @@ export default function Home() {
               <p className="mt-2 text-sm leading-6 text-slate-600">
                 Choose the sign-in option that works best for you.
               </p>
-              <div className="mt-6 grid gap-3 sm:grid-cols-2">
+              <div inert={busy} className="mt-6 grid gap-3 sm:grid-cols-2">
                 <Link
                   href="/student/account"
                   className="flex min-h-20 flex-col justify-center rounded-2xl bg-[#5b3b91] px-5 py-3 text-left text-white shadow-[0_5px_0_0_#392268] transition hover:bg-[#4d327b] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#392268] active:translate-y-1 active:shadow-none"
@@ -272,6 +274,8 @@ export default function Home() {
                   </span>
                 </Link>
               </div>
+              <GoogleSignIn role="student" disabled={busy} onBusy={setBusy} onError={setStaffNotice} />
+              {staffNotice && <p role="alert" className="mt-3 text-sm text-rose-800">{staffNotice}</p>}
               <p className="mt-4 text-center text-xs text-slate-500">
                 {cloudEnabled ? 'Use your linked Firebase email for cloud sync. Picture login works locally.' : 'New account? Ask your teacher for a signup code.'}
               </p>
@@ -329,6 +333,7 @@ export default function Home() {
               >
                 Sign in as {role === 'teacher' ? 'teacher' : 'administrator'}
               </button>
+              <GoogleSignIn role={role} disabled={busy} onBusy={setBusy} onError={setStaffNotice} />
               {staffNotice && (
                 <p
                   role="alert"

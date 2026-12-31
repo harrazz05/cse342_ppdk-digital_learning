@@ -2,7 +2,7 @@ import {
   collection, doc, getDoc, getDocs, runTransaction, serverTimestamp, Timestamp,
   type DocumentSnapshot,
 } from 'firebase/firestore/lite';
-import { destination, firebaseClient, identity } from './firebase';
+import { destination, firebaseClient, identity, LoginError } from './firebase';
 import {
   validStudent, validActivity, validResult, sameResult, getActivities, getStudents,
   type Activity, type ActivityResult, type Student,
@@ -55,16 +55,38 @@ export async function classroom(role: 'admin' | 'teacher'): Promise<Classroom> {
 }
 
 export async function loadLearner(studentId: string) {
-  const student = profile(await getDoc(doc(firebaseClient().db, 'students', studentId)));
+  const { auth, db } = firebaseClient();
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new LoginError('Please sign in again.');
+  let student: Profile;
+  try {
+    student = profile(await getDoc(doc(db, 'students', studentId)));
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code !== 'permission-denied') throw error;
+    throw new LoginError('Your student profile is missing or inactive. Please contact the administrator.');
+  }
   const activities = await cloudActivities();
-  sessionStorage.setItem('ppdk_cloud_learner', JSON.stringify({ destination, student, activities }));
+  if (auth.currentUser?.uid !== uid) throw new LoginError('Please sign in again.');
+  sessionStorage.setItem('ppdk_cloud_learner', JSON.stringify({ destination, uid, student, activities }));
+}
+
+// A session snapshot supports ongoing play, but cannot authorise a new page load.
+export async function restoreLearner() {
+  if (!sessionStorage.getItem('ppdk_cloud_learner')) return;
+  if (!navigator.onLine) throw new LoginError('Reconnect to verify your student account.');
+  const account = await identity();
+  if (account.role !== 'student' || !account.studentId) {
+    throw new LoginError('Please sign in with a student account.');
+  }
+  await loadLearner(account.studentId);
 }
 
 export function cachedLearner(): { student: Student; activities: Activity[] } | null {
   const raw = sessionStorage.getItem('ppdk_cloud_learner');
   if (!raw) return null;
   const cache = JSON.parse(raw);
-  return cache?.destination === destination && validStudent(cache.student) &&
+  return cache?.destination === destination && cache.uid && cache.uid === firebaseClient().auth.currentUser?.uid &&
+    validStudent(cache.student) &&
     Array.isArray(cache.activities) && cache.activities.every(validActivity) ? cache : null;
 }
 

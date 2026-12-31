@@ -1,7 +1,7 @@
 'use client';
 
-import { cloudEnabled, cloudError, login, logout } from '@/lib/firebase';
-import { loadLearner } from '@/lib/firestore';
+import { cloudEnabled, signInMessage, login, logout } from '@/lib/firebase';
+import { GoogleSignIn } from '../../google-sign-in';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
@@ -40,19 +40,18 @@ export default function StudentAccountPage() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isSubmitting) return;
     setIsSubmitting(true);
     setMessage('');
 
     try {
       if (cloudEnabled && mode === 'sign-in' && useFirebase) {
         try {
-          const account = await login(username.trim(), password, 'student');
-          await loadLearner(account.studentId!);
+          await login(username.trim(), password, 'student');
           router.push('/student');
           return;
         } catch (error) {
-          await logout().catch(() => {});
-          throw new Error(cloudError(error));
+          throw new Error(signInMessage(error));
         }
       }
       if (cloudEnabled) await logout().catch(() => {});
@@ -133,6 +132,7 @@ export default function StudentAccountPage() {
         >
           <button
             type="button"
+            disabled={isSubmitting}
             role="tab"
             aria-selected={mode === 'sign-in'}
             onClick={() => changeMode('sign-in')}
@@ -146,6 +146,7 @@ export default function StudentAccountPage() {
           </button>
           <button
             type="button"
+            disabled={isSubmitting}
             role="tab"
             aria-selected={mode === 'create'}
             onClick={() => changeMode('create')}
@@ -289,6 +290,11 @@ export default function StudentAccountPage() {
           </button>
         </form>
 
+        {mode === 'sign-in' && (
+          <GoogleSignIn role="student" disabled={isSubmitting} onBusy={setIsSubmitting}
+            onError={notice => { setIsError(true); setMessage(notice); }} />
+        )}
+
         {message && (
           <p
             role={isError ? 'alert' : 'status'}
@@ -303,9 +309,8 @@ export default function StudentAccountPage() {
         )}
 
         <p className="mt-6 rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-900">
-          Demo only: student accounts are stored in this
-          browser. This is not a secure authentication system; do not use real
-          passwords or personal student information.
+          Local usernames and picture login are for demonstrations only.
+          Use a registered Firebase or Google account for cloud sync.
         </p>
       </section>
     </main>

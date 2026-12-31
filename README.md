@@ -106,6 +106,47 @@ The Teacher page uses the shared staff profile manager. With Firebase configured
 
 Import shared types and helpers from `@/lib/data`. Coordinate edits to the Student page with the activity and login owners.
 
+## Google sign-in and account linking
+
+The same Firebase project supports password and Google sign-in for all three roles. No new npm package, API secret, database, role collection or Firestore rule is required. Leave the existing public web config in the Git-ignored `.env.local`. Restart Next.js after changing environment variables.
+
+### Project owner setup
+
+1. Open [Firebase Console](https://console.firebase.google.com/) and select the project matching `NEXT_PUBLIC_FIREBASE_PROJECT_ID`. Under **Authentication → Sign-in method**, enable Google, select a support email and save. Keep Email/Password enabled.
+2. In **Authentication → Settings → Authorized domains**, add the exact host you use, such as `localhost` or `127.0.0.1` for development and your actual production hostname for deployment. Omit the scheme, path and port. Use HTTPS on a deployed site. Approve only hosts you control. Use the Firebase web app's original authDomain unless the team configured a custom authentication domain.
+3. For a **new** user, select the intended role on Home and choose **Continue with Google**. Use a test account you control. The first successful Google authentication creates a Firebase Authentication entry. The app rejects access and signs out if the role document is missing. This is expected.
+4. In **Authentication → Users**, locate that entry and copy the exact **User UID**. Verify the person's identity and assigned role out of band. In **Firestore Database → Data → users**, create a document using that UID as its ID. Use string fields as below. Never create a role just because someone requested it on the login page.
+5. For a student, check that the matching document already exists under `students`, is active and belongs to this learner. Use its exact ID. Avoid linking different people to one profile. Sign in again with the assigned role. If the Google consent screen is restricted to test users, the Google Cloud project owner must allow the test account.
+
+| Selected role | Example fields in users/{UID} | Destination |
+|---|---|---|
+| Administrator | `{"role":"admin"}` | /admin |
+| Teacher | `{"role":"teacher"}` | /teacher |
+| Student | `{"role":"student","studentId":"stu-01"}` | /student |
+
+### Existing password users
+
+Sign in **first with the existing Firebase password**. Within two minutes, use **Link Google account** in the staff bar or, for a linked student, in **View Offline Queue & Data Source** on the activity menu. Confirm and select only your own Google account. Sign out and use **Continue with Google**. Verify that the UID, role, profile ID and results are unchanged. A refresh or expired linking window requires a fresh password login.
+
+Firebase can recognise the same address differently depending on provider trust and project settings. Google-hosted addresses may not produce an account conflict. The application never searches by email to merge data. If a credential belongs to another UID, stop and ask the project owner to review both identities. Do not delete either user or copy privileges. Picture codes and local usernames remain local and cannot be used to link Google.
+
+### Verification checklist
+
+Use `node firebase-test.mjs` with the local emulators described below. Only the popup interaction is replaced with synthetic credentials or injected errors. This verifies the Auth and Firestore flows independently of the real Google consent screen.
+
+| Cases | Manual check | Expected outcome |
+|---|---|---|
+| 1–3 | Sign in with each existing Firebase password. Also try local picture login. | Correct workspace or linked learner. Local picture login stays local. |
+| 4–6 | Sign in with each authorised Google account, on desktop and tablet. | One popup, correct workspace and only the linked student profile. |
+| 7–9 | Try an unregistered account, Teacher as Administrator and Student as Teacher. | Access denied, session cleared, no role document created. |
+| 10–11 | Close the popup, block popups and try offline. | Helpful message, no access, retry enabled. |
+| 12–13 | Refresh online, then sign out and revisit the protected URL. | Session restored only after verification. No protected data after logout. |
+| 14–16 | Finish offline, inspect pending results, reconnect and retry sync. | One server document, no duplicate reward, queue retained through logout. |
+
+Cloud login and re-verification require connectivity. An already loaded student activity still saves locally during network loss. On tablets that block popups, allow them for the app and retry in a supported browser. Never include passwords, Google tokens or private student data in screenshots.
+
+References: [Google authentication with Firebase](https://firebase.google.com/docs/auth/web/google-signin), [linking providers](https://firebase.google.com/docs/auth/web/account-linking), [Google button branding](https://developers.google.com/identity/branding-guidelines) and [original Google icon](https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg).
+
 ## Firebase setup for Group 2
 
 Use fictional profiles on a dedicated test browser. The project runs in local mode until configured. The app never treats a local save as a cloud acknowledgement. Local accounts, picture codes, the Admin staff directory, settings, audit log and star balances are browser data. They cannot grant cloud access.

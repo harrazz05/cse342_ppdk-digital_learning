@@ -10,8 +10,25 @@ const require = createRequire(import.meta.url);
 const { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } = require('firebase/auth');
 const { doc, getDoc, setDoc, getDocs, collection, serverTimestamp, Timestamp } = require('firebase/firestore/lite');
 require('firebase/firestore/lite').setLogLevel('silent');
+// Replace browser popups only. The Auth emulator handles the synthetic Google credential.
+const sdk = require('firebase/auth');
+let googleSubject;
+let popupError;
+function credential(provider) {
+  assert.equal(provider.providerId, 'google.com');
+  if (popupError) throw { code: popupError };
+  return sdk.GoogleAuthProvider.credential(JSON.stringify({
+    sub: googleSubject, email: googleSubject + '@example.test', email_verified: true,
+  }));
+}
+const popupAdapter = {
+  ...sdk,
+  signInWithPopup: (client, provider) => sdk.signInWithCredential(client, credential(provider)),
+  linkWithPopup: (user, provider) => sdk.linkWithCredential(user, credential(provider)),
+};
 const modules = new Map();
 function load(name) {
+  if (name === 'firebase/auth') return popupAdapter;
   if (!name.startsWith('.') && !name.startsWith('@/lib/')) return require(name);
   const file = name.split('/').pop();
   if (modules.has(file)) return modules.get(file);
@@ -170,8 +187,57 @@ assert.equal((await getDoc(doc(secondDb, 'activityResults', id))).data().recordI
 assert.equal((await getDoc(doc(secondDb, 'students', studentId))).data().name, 'Updated');
 console.log('PASS separate authenticated teacher client reads same profile and result');
 await denied(setDoc(ref, { ...student, active: true, updatedAt: serverTimestamp(), revision: 3 }));
+const accounts = load('./firebase');
+for (const [role, email] of [['admin', admin], ['teacher', teacherEmail], ['student', studentEmail]]) {
+  await accounts.logout();
+  const account = await accounts.login(email, password, role);
+  assert.equal(account.role, role);
+  assert(accounts.canLinkGoogle());
+  googleSubject = 'google-' + role + id;
+  await accounts.linkGoogle();
+  assert.equal(auth.currentUser.uid, account.uid);
+  await accounts.logout();
+  const linked = await accounts.loginWithGoogle(role);
+  assert.equal(linked.uid, account.uid);
+  assert.equal(linked.role, role);
+  if (role === 'student') {
+    await cloud.restoreLearner();
+    assert.equal(cloud.cachedLearner().student.id, studentId);
+    assert.equal((await getDoc(score)).data().studentId, studentId);
+  }
+  console.log('PASS password, linked Google emulator credential and UID for', role);
+}
+online(false);
+reloaded.saveResult({ ...row, recordId: 'logout-' + id });
+await accounts.logout();
+assert.equal(cloud.cachedLearner(), null);
+assert.equal(reloaded.getPendingRecords().length, 1);
+await assert.rejects(accounts.loginWithGoogle('student'), /internet/);
+online(true);
+await assert.rejects(accounts.loginWithGoogle('teacher'), /selected role/);
+assert.equal(auth.currentUser, null);
+googleSubject = 'google-teacher' + id;
+await assert.rejects(accounts.loginWithGoogle('admin'), /selected role/);
+assert.equal(auth.currentUser, null);
+googleSubject = 'unregistered-' + id;
+await assert.rejects(accounts.loginWithGoogle('student'), /not registered/);
+assert.equal(auth.currentUser, null);
+await assert.rejects(accounts.linkGoogle());
+for (const code of ['auth/popup-closed-by-user', 'auth/popup-blocked', 'auth/account-exists-with-different-credential']) {
+  popupError = code;
+  await assert.rejects(accounts.loginWithGoogle('teacher'), error => {
+    assert(!accounts.signInMessage(error).includes('auth/'));
+    return error.code === code;
+  });
+  assert.equal(auth.currentUser, null);
+}
+popupError = undefined;
+console.log('PASS role mismatch, missing role, rejected link, offline, logout queue and simulated popup errors');
 await signInWithEmailAndPassword(auth, admin, password);
 await cloud.changeProfile(student, 2, false);
+googleSubject = 'google-student' + id;
+await assert.rejects(accounts.loginWithGoogle('student'), /missing or inactive/);
+assert.equal(auth.currentUser, null);
 await signInWithEmailAndPassword(auth, studentEmail, password);
 await denied(getDoc(ref));
 await signOut(auth);

@@ -1,5 +1,6 @@
 'use client';
 
+import { LinkGoogleAccount } from './google-sign-in';
 import Link from 'next/link';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { cloudEnabled, cloudError, logout } from '@/lib/firebase';
@@ -54,6 +55,7 @@ export default function CloudWorkspace({ role, children }: {
         {data && role === 'admin' && (
           <button className="font-bold underline" disabled={busy} onClick={publish}>Publish missing local profiles and activities</button>
         )}
+        {data && <LinkGoogleAccount />}
         <Link href="/" onClick={() => void logout()} className="font-bold underline">Sign out</Link>
       </div>
       {data && children({ data, refresh })}

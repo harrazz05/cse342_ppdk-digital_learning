@@ -11,8 +11,9 @@ import {
   useSyncExternalStore,
   type FormEvent,
 } from 'react';
-import { cachedLearner } from '@/lib/firestore';
-import { logout } from '@/lib/firebase';
+import { cachedLearner, restoreLearner } from '@/lib/firestore';
+import { logout, signInMessage } from '@/lib/firebase';
+import { LinkGoogleAccount } from '../google-sign-in';
 import * as dataModule from '@/lib/data';
 import type { ActivityResult, Domain, Student } from '@/lib/data';
 import {
@@ -1159,6 +1160,7 @@ function ActivityMenu({
                 {syncing ? 'Checking…' : 'Sync now'}
               </button>
               <p role="status" className="mb-3 text-sm">{syncInfo}</p>
+              {cachedLearner() && <LinkGoogleAccount />}
               {localQueue.length === 0 ? (
                 <p className="text-sm text-slate-600">
                   Complete an activity to see saved offline records here.
@@ -1792,7 +1794,20 @@ export default function StudentPage() {
 
   // Hydrate students, activities, offline queue, and star totals on client mount
   useEffect(() => {
-    const rafId = window.requestAnimationFrame(() => {
+    let cancelled = false;
+    let stop: (() => void) | undefined;
+    const rafId = window.requestAnimationFrame(async () => {
+      try {
+        await restoreLearner();
+      } catch (error) {
+        if (cancelled) return;
+        await logout().catch(() => {});
+        setStudentProfilesError(signInMessage(error));
+        return;
+      }
+      if (cancelled) return;
+      stop = dataModule.watchQueue();
+      window.addEventListener('storage', handleStorageChange);
       refreshActivities();
       try { setLocalQueue(readLocalQueue()); }
       catch { setStudentProfilesError('Cannot read saved work. Please ask a teacher.'); return; }
@@ -1862,12 +1877,10 @@ export default function StudentPage() {
         }
       }
     };
-    const stop = dataModule.watchQueue();
-    window.addEventListener('storage', handleStorageChange);
-
     return () => {
+      cancelled = true;
       window.cancelAnimationFrame(rafId);
-      stop();
+      stop?.();
       window.removeEventListener('storage', handleStorageChange);
       clearPendingTimer();
     };

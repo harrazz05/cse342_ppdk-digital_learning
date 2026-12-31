@@ -9,6 +9,8 @@ import {
   type FormEvent,
 } from 'react';
 import type { ActivityResult, Student } from '@/lib/data';
+import { cloudEnabled, cloudError } from '@/lib/firebase';
+import { classroom, type Classroom } from '@/lib/firestore';
 import StaffProfileManager from '../staff-profile-manager';
 import {
   getTeacherDashboardSnapshot,
@@ -80,33 +82,66 @@ function StudentProgressRow({
 
 export default function TeacherDashboard() {
   const [tab, setTab] = useState<TeacherTab>('progress');
-  const [snapshot, setSnapshot] = useState<TeacherDashboardSnapshot | null>(null);
-  const [error, setError] = useState('');
+  const [localSnapshot, setLocalSnapshot] =
+    useState<TeacherDashboardSnapshot | null>(null);
+  const [firestoreSnapshot, setFirestoreSnapshot] = useState<Classroom | null>(null);
+  const [localError, setLocalError] = useState('');
+  const [firestoreError, setFirestoreError] = useState('');
+  const [localLoading, setLocalLoading] = useState(true);
+  const [firestoreLoading, setFirestoreLoading] = useState(cloudEnabled);
   const [reportStudentId, setReportStudentId] = useState('class');
   const [reportFrom, setReportFrom] = useState('');
   const [reportTo, setReportTo] = useState('');
 
-  const refresh = useCallback(() => {
+  const refreshLocal = useCallback(() => {
     try {
-      setSnapshot(getTeacherDashboardSnapshot());
-      setError('');
+      setLocalSnapshot(getTeacherDashboardSnapshot());
+      setLocalError('');
     } catch (cause) {
-      setError(
+      setLocalSnapshot(null);
+      setLocalError(
         cause instanceof Error
           ? cause.message
           : 'Unable to read teacher dashboard data from this browser.'
       );
+    } finally {
+      setLocalLoading(false);
+    }
+  }, []);
+
+  const refreshFirestore = useCallback(async () => {
+    setFirestoreLoading(true);
+    setFirestoreError('');
+    try {
+      setFirestoreSnapshot(await classroom('teacher'));
+    } catch (cause) {
+      setFirestoreSnapshot(null);
+      setFirestoreError(cloudError(cause));
+    } finally {
+      setFirestoreLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    const frameId = window.requestAnimationFrame(refresh);
-    const unsubscribe = subscribeToTeacherDashboard(refresh);
+    const frameId = window.requestAnimationFrame(() => {
+      refreshLocal();
+      if (cloudEnabled) void refreshFirestore();
+    });
+    const unsubscribe = subscribeToTeacherDashboard(refreshLocal);
     return () => {
       window.cancelAnimationFrame(frameId);
       unsubscribe();
     };
-  }, [refresh]);
+  }, [refreshFirestore, refreshLocal]);
+
+  const usesFirestore = cloudEnabled && (tab === 'progress' || tab === 'reports');
+  const snapshot = usesFirestore ? firestoreSnapshot : localSnapshot;
+  const loading = usesFirestore ? firestoreLoading : localLoading;
+  const error = usesFirestore ? firestoreError : localError;
+  const refreshActive = () => {
+    if (usesFirestore) void refreshFirestore();
+    else refreshLocal();
+  };
 
   const pendingCount = useMemo(
     () =>
@@ -140,12 +175,12 @@ export default function TeacherDashboard() {
 
   const isAssigned = useCallback(
     (studentId: string, activityId: string) =>
-      snapshot?.assignments.some(
+      localSnapshot?.assignments.some(
         (assignment) =>
           assignment.studentId === studentId &&
           assignment.activityId === activityId
       ) ?? false,
-    [snapshot]
+    [localSnapshot]
   );
 
   const handleAssignmentChange = (
@@ -155,9 +190,9 @@ export default function TeacherDashboard() {
   ) => {
     try {
       setActivityAssigned(studentId, activityId, assigned);
-      setError('');
+      setLocalError('');
     } catch (cause) {
-      setError(
+      setLocalError(
         cause instanceof Error ? cause.message : 'Unable to save activity assignment.'
       );
     }
@@ -176,9 +211,9 @@ export default function TeacherDashboard() {
         throw new Error('Enter a non-negative whole number of stars.');
       }
       updateStudentStars(studentId, totalStars);
-      setError('');
+      setLocalError('');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to save star total.');
+      setLocalError(cause instanceof Error ? cause.message : 'Unable to save star total.');
     }
   };
 
@@ -232,15 +267,19 @@ export default function TeacherDashboard() {
     return (
       <main className="min-h-screen bg-slate-50 p-6 text-slate-800">
         <p role={error ? 'alert' : 'status'} className="mx-auto max-w-5xl">
-          {error || 'Loading teacher dashboard…'}
+          {error || (loading
+            ? usesFirestore
+              ? 'Loading teacher data from Firestore…'
+              : 'Loading local teacher data…'
+            : 'Teacher dashboard data is unavailable.')}
         </p>
-        {error && (
+        {(error || !loading) && (
           <button
             type="button"
-            onClick={refresh}
+            onClick={refreshActive}
             className="mx-auto mt-3 block rounded-lg border border-slate-300 bg-white px-4 py-2 font-semibold"
           >
-            Try again
+            {error ? 'Try again' : 'Refresh'}
           </button>
         )}
       </main>
@@ -252,12 +291,20 @@ export default function TeacherDashboard() {
       <div className="mx-auto max-w-6xl">
         <header className="mb-6 flex flex-wrap items-center justify-between gap-4 print:hidden">
           <div>
-            <p className="text-sm font-bold text-violet-700">PPDK USM · Local prototype</p>
+            <p className="text-sm font-bold text-violet-700">
+              PPDK USM · {cloudEnabled ? 'Firebase mode' : 'Local prototype'}
+            </p>
             <h1 className="text-3xl font-extrabold text-slate-900">Teacher dashboard</h1>
           </div>
           <div className="flex items-center gap-3">
             <span className="rounded-full bg-amber-100 px-3 py-2 text-sm font-bold text-amber-950">
-              {pendingCount} pending results
+              {cloudEnabled
+                ? firestoreSnapshot
+                  ? `${firestoreSnapshot.results.length} Firestore results`
+                  : firestoreLoading
+                    ? 'Loading Firestore results…'
+                    : 'Firestore unavailable'
+                : `${pendingCount} pending results`}
             </span>
             <Link
               href="/"
@@ -269,13 +316,19 @@ export default function TeacherDashboard() {
         </header>
 
         <p className="mb-5 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 print:hidden">
-          This dashboard reads and writes this browser’s local data. It does not
-          sync with a server or provide secure staff authorization.
+          {cloudEnabled
+            ? 'Progress and Reports load from Firestore; errors are shown without falling back to local demo data. Assignments and Rewards remain local to this browser. This dashboard does not provide secure staff authorization.'
+            : 'This dashboard reads and writes this browser’s local data. It does not sync with a server or provide secure staff authorization.'}
         </p>
 
-        {error && (
+        {error && snapshot && (
           <p role="alert" className="mb-4 rounded-lg bg-rose-100 p-3 text-rose-900">
             {error}
+          </p>
+        )}
+        {usesFirestore && firestoreLoading && snapshot && (
+          <p role="status" className="mb-4 text-sm text-slate-600">
+            Refreshing progress and report data from Firestore…
           </p>
         )}
 
@@ -317,16 +370,19 @@ export default function TeacherDashboard() {
               </div>
               <button
                 type="button"
-                onClick={refresh}
+                onClick={refreshActive}
+                disabled={loading}
                 className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold hover:bg-slate-50"
               >
-                Refresh
+                {loading ? 'Refreshing…' : 'Refresh'}
               </button>
             </div>
 
             {snapshot.students.length === 0 ? (
               <p className="border-t border-slate-200 p-5 text-slate-600">
-                No students are available in local data.
+                {usesFirestore
+                  ? 'No students are available in Firestore.'
+                  : 'No students are available in local data.'}
               </p>
             ) : (
               <div className="overflow-x-auto">
@@ -540,6 +596,14 @@ export default function TeacherDashboard() {
                 />
               </div>
               <div className="flex items-end gap-2">
+                <button
+                  type="button"
+                  onClick={refreshActive}
+                  disabled={loading}
+                  className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm font-bold hover:bg-slate-50"
+                >
+                  {loading ? 'Refreshing…' : 'Refresh'}
+                </button>
                 <button
                   type="button"
                   onClick={handleExportReport}

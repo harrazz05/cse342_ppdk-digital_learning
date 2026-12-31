@@ -391,18 +391,29 @@ function validateStudentInput(
 }
 
 function validateStaffInput(
+  id: string,
   name: string,
   email: string,
   role: StaffRole,
   assignedClass: string,
   existingStaff: StaffAccount[],
   editingId: string | null
-): ParseResult<{ name: string; email: string; role: StaffRole; assignedClass: string }> {
+): ParseResult<{ id: string; name: string; email: string; role: StaffRole; assignedClass: string }> {
   const errors: Record<string, string> = {};
+  const trimmedId = id.trim();
   const trimmedName = name.trim();
   const trimmedEmail = email.trim().toLowerCase();
   const trimmedClass = assignedClass.trim();
 
+  if (!editingId) {
+    if (trimmedId.length < 3 || trimmedId.length > 32) {
+      errors.id = 'Staff ID must be between 3 and 32 characters.';
+    } else if (!/^[A-Za-z0-9_-]+$/.test(trimmedId)) {
+      errors.id = 'Staff ID may only contain letters, numbers, hyphens, or underscores.';
+    } else if (existingStaff.some((s) => s.id.toLowerCase() === trimmedId.toLowerCase())) {
+      errors.id = 'A staff account with this Staff ID already exists.';
+    }
+  }
   if (trimmedName.length < 2 || trimmedName.length > 60) {
     errors.name = 'Staff name must be between 2 and 60 characters.';
   }
@@ -423,7 +434,13 @@ function validateStaffInput(
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   return {
     ok: true,
-    data: { name: trimmedName, email: trimmedEmail, role, assignedClass: trimmedClass },
+    data: {
+      id: editingId ?? trimmedId,
+      name: trimmedName,
+      email: trimmedEmail,
+      role,
+      assignedClass: trimmedClass,
+    },
   };
 }
 
@@ -821,6 +838,7 @@ function AdminPanel({ cloud }: { cloud?: Workspace }) {
 
   // Staff form state
   const [editingStaffId, setEditingStaffId] = useState<string | null>(null);
+  const [staffIdInput, setStaffIdInput] = useState('');
   const [staffName, setStaffName] = useState('');
   const [staffEmail, setStaffEmail] = useState('');
   const [staffRole, setStaffRole] = useState<StaffRole>('teacher');
@@ -1000,6 +1018,7 @@ function AdminPanel({ cloud }: { cloud?: Workspace }) {
 
   const resetStaffForm = () => {
     setEditingStaffId(null);
+    setStaffIdInput('');
     setStaffName('');
     setStaffEmail('');
     setStaffRole('teacher');
@@ -1009,6 +1028,7 @@ function AdminPanel({ cloud }: { cloud?: Workspace }) {
 
   const handleEditStaff = (account: StaffAccount) => {
     setEditingStaffId(account.id);
+    setStaffIdInput(account.id);
     setStaffName(account.name);
     setStaffEmail(account.email);
     setStaffRole(account.role);
@@ -1019,6 +1039,7 @@ function AdminPanel({ cloud }: { cloud?: Workspace }) {
   const handleStaffSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const validation = validateStaffInput(
+      staffIdInput,
       staffName,
       staffEmail,
       staffRole,
@@ -1049,7 +1070,6 @@ function AdminPanel({ cloud }: { cloud?: Workspace }) {
         setStatusMessage(`Updated ${validation.data.name}.`);
       } else {
         const created: StaffAccount = {
-          id: makeId('staff'),
           ...validation.data,
           status: 'active',
           createdAt: new Date().toISOString(),
@@ -1117,48 +1137,6 @@ function AdminPanel({ cloud }: { cloud?: Workspace }) {
       const reason = error instanceof Error ? error.message : 'Failed to save settings.';
       setConfigErrors({ form: reason });
       setAuditLogs(appendAuditLog('CONFIG_SAVE_ERROR', reason, 'error'));
-    }
-  };
-
-  const handleSeedSampleResults = () => {
-    if (students.length === 0 || activities.length === 0) {
-      setStatusMessage('Need at least one student and one activity before seeding records.');
-      return;
-    }
-    try {
-      let created = 0;
-      const sampleCount = Math.min(3, activities.length);
-      for (let index = 0; index < sampleCount; index += 1) {
-        const student = students[index % students.length];
-        const activity = activities[index];
-        const accuracy = index === 0 ? 100 : index === 1 ? 75 : 50;
-        const starsEarned = accuracy >= 90 ? 3 : accuracy >= 60 ? 2 : 1;
-        const inserted = saveResult({
-          recordId: makeId('qa'),
-          studentId: student.id,
-          activityId: activity.id,
-          attempts: index + 1,
-          accuracy,
-          completionTimeSec: 18 + index * 9,
-          starsEarned,
-          syncStatus: 'PENDING',
-          createdAt: new Date(Date.now() - index * 60_000).toISOString(),
-        });
-        if (inserted) created += 1;
-      }
-      setAuditLogs(
-        appendAuditLog(
-          'QA_SEED_RESULTS',
-          `Seeded ${created} sample activity record(s) as PENDING.`,
-          'success'
-        )
-      );
-      loadAllData(false);
-      setStatusMessage(`Seeded ${created} test ${created === 1 ? 'record' : 'records'}.`);
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : 'Failed to seed test records.';
-      setAuditLogs(appendAuditLog('QA_SEED_ERROR', reason, 'error'));
-      setStatusMessage(`Seed failed: ${reason}`);
     }
   };
 
@@ -1768,6 +1746,28 @@ function AdminPanel({ cloud }: { cloud?: Workspace }) {
 
                   <div className="mt-4 space-y-4">
                     <div>
+                      <label htmlFor="staff-id" className="block text-xs font-medium text-zinc-700">
+                        Staff ID
+                      </label>
+                      <input
+                        id="staff-id"
+                        type="text"
+                        value={staffIdInput}
+                        readOnly={Boolean(editingStaffId)}
+                        onChange={(e) => {
+                          setStaffIdInput(e.target.value);
+                          setStaffErrors((prev) => ({ ...prev, id: '' }));
+                        }}
+                        placeholder="e.g. STF-104"
+                        aria-invalid={Boolean(staffErrors.id)}
+                        className={`${INPUT_CLASS} ${editingStaffId ? 'bg-zinc-50 text-zinc-500' : ''}`}
+                      />
+                      {staffErrors.id && (
+                        <p className="mt-1 text-xs text-red-600">{staffErrors.id}</p>
+                      )}
+                    </div>
+
+                    <div>
                       <label htmlFor="staff-name" className="block text-xs font-medium text-zinc-700">
                         Full name
                       </label>
@@ -2141,17 +2141,9 @@ function AdminPanel({ cloud }: { cloud?: Workspace }) {
                   <div className="rounded-lg border border-red-200 bg-white p-5 shadow-xs">
                     <h2 className="text-sm font-semibold text-zinc-900">Data controls</h2>
                     <p className="mt-1 text-xs text-zinc-500">
-                      Seed sample records for QA or reset local browser storage to defaults.
+                      Reset local browser storage back to defaults.
                     </p>
                     <div className="mt-4 flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={handleSeedSampleResults}
-                        className={BTN_SECONDARY}
-                      >
-                        <Icons.Plus />
-                        Seed 3 PENDING records
-                      </button>
                       <button
                         type="button"
                         onClick={() => setModal({ type: 'reset-all' })}
@@ -2195,14 +2187,6 @@ function AdminPanel({ cloud }: { cloud?: Workspace }) {
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
-                      onClick={handleSeedSampleResults}
-                      className={BTN_SECONDARY}
-                    >
-                      <Icons.Plus />
-                      Seed records
-                    </button>
-                    <button
-                      type="button"
                       onClick={handleManualSync}
                       disabled={!isOnline || syncing}
                       className={BTN_PRIMARY}
@@ -2218,9 +2202,7 @@ function AdminPanel({ cloud }: { cloud?: Workspace }) {
                     <EmptyState
                       icon={<Icons.Activity />}
                       title="No records in queue"
-                      description="Play an activity as a student or seed sample PENDING records to verify offline sync behavior."
-                      actionLabel="Seed 3 test records"
-                      onAction={handleSeedSampleResults}
+                      description="Play an activity as a student to see records in the sync queue."
                     />
                   </div>
                 ) : (

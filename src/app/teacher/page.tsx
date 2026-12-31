@@ -1,5 +1,5 @@
-import StaffProfileManager from '../staff-profile-manager';
+import TeacherDashboard from './teacher-dashboard';
 
 export default function TeacherPage() {
-  return <StaffProfileManager role="teacher" />;
+  return <TeacherDashboard />;
 }

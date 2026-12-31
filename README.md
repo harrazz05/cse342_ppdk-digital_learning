@@ -25,11 +25,15 @@ src/
 │   ├── page.tsx          # Home / Role Picker (/, routes to Student, Teacher, Admin)
 │   ├── student/page.tsx  # Picture login, activities, and star reward popup
 │   ├── student/account/page.tsx # Password sign-in and teacher-code signup
-│   ├── teacher/page.tsx  # Staff profiles and cloud result summary
+│   ├── teacher/page.tsx  # Teacher dashboard route
+│   ├── teacher/teacher-dashboard.tsx # Progress, assignments, rewards, and reports
 │   └── admin/page.tsx    # Student profile management, seed/reset data & QA
 └── lib/
     ├── data.ts           # Shared TypeScript interfaces and offline save/sync
-    └── demo-staff-accounts.ts # Fictional teacher/admin email accounts for the prototype
+    ├── demo-staff-accounts.ts # Fictional teacher/admin email accounts for the prototype
+    ├── student-accounts.ts # Browser-local student accounts
+    ├── student-profiles.ts # Browser-local picture-login profiles
+    └── teacher-dashboard-data.ts # Local data adapter for teacher dashboard views
 ```
 ---
 
@@ -70,9 +74,17 @@ Local demo passwords have been removed from this document and the interface. Use
   * Tracks `attempts`, `correctCount`, `completionTimeSec`, and `accuracy` locally.
   * Gives immediate, gentle visual feedback (*"Try again!"* vs. *"Great job!"*) and calls `saveResult()` with `syncStatus: 'PENDING'` upon completion.
 
-### 4. Teacher workspace
+### 4. Teacher Dashboard & Reports (`src/app/teacher/teacher-dashboard.tsx`)
 
-The Teacher page uses the shared staff profile manager. With Firebase configured, authorised teachers can refresh a classroom profile list and view activity results. Assignment management and printable reports are outside the current implementation.
+* **Role:** Monitoring student progress and managing assigned activities.
+* **How it works:**
+  * Uses `src/lib/teacher-dashboard-data.ts` as the UI's local data adapter. It merges the base student roster and authorized profiles in memory by student ID; it does not migrate either list when opened.
+  * The Progress tab shows attempts, average accuracy, average completion time, current stars, and pending/synced result counts. It refreshes on local-storage changes.
+  * The Assign activities tab saves student/activity assignments in the browser. Until a teacher configures assignments for a student, the student sees all available activities; after that, only checked activities appear.
+  * The Rewards tab allows staff to set the current total star count without changing historical activity results.
+  * The Reports tab filters class or individual results by date, displays daily average accuracy, and supports CSV download and printing.
+  * The existing staff profile manager remains available as the Student profiles tab. Its existing CloudWorkspace can refresh Firebase classroom profiles and results when Firebase is configured.
+  * Progress, assignments, rewards, and reports use browser-local data; they are not backed by a server dashboard API. Date filters use the UTC date from each result timestamp. Staff access in the local prototype is not secure authorization.
 
 ### 5. Admin Panel & QA (`src/app/admin/page.tsx`)
 
@@ -99,6 +111,38 @@ The Teacher page uses the shared staff profile manager. With Firebase configured
    ```
 
 3. **Open in browser:** Visit `http://localhost:3000` and select a role (**Student**, **Teacher**, or **Admin**).
+
+## Repeatable Quality Checks
+
+These checks describe the current prototype, not a production guarantee.
+
+### Usability — implemented affordances, not yet user-validated
+
+1. Start the app and open `/teacher` → **Assign activities**.
+2. Leave one student unassigned, assign exactly one activity to another, and open `/student` in a second tab.
+3. Sign in as each student. The unassigned student should see all available activities; the assigned student should see only one. Uncheck the assigned activity and refresh the student tab; it should show the friendly “No Games Right Now” message.
+
+**Screenshot:** the two student activity menus (all activities vs. one assigned) and the empty-assignment message. This is a functional walkthrough, not evidence that children or teachers found the app easy to use; usability still needs testing with intended users.
+
+### Performance — measure feedback, do not assume the target
+
+At a desktop/tablet viewport (the timing badge is hidden on narrow screens), play a matching activity and answer 10 times. The student page reports milliseconds from tap to the next animation frame after the feedback state is committed. Record the maximum; it should be below 100 ms on the tested device/browser. This does not guarantee the same result on slower devices.
+
+**Screenshot:** the student feedback message and its `ms` timing badge, with the browser/device and viewport noted.
+
+### Reliability — local offline queue and duplicate IDs
+
+Run `npm run test:quality`. It checks that an offline result stays `PENDING`, replaying the same result ID does not add a second record, conflicting data for that ID throws, and a new activity using an existing format can be stored.
+
+For a browser check, use DevTools Network → Offline, complete an activity, reload, and inspect **View Offline Queue & Data Source**. The result should remain `PENDING`; reconnecting changes it to `SYNCED` through the existing simulated sync.
+
+**Screenshot:** the test output with the passing test, plus the student offline queue showing the saved `PENDING` result. Sync remains a local simulation, not a server upload.
+
+### Modifiability — data-driven within existing formats
+
+`npm run test:quality` also stores and reads a new matching activity without changing the activity renderer. This supports adding activity content that uses the existing matching/counting/sorting formats. A genuinely new format still requires code changes to the type, validation, and student renderer; there is no teacher activity-authoring UI.
+
+**Screenshot:** the passing quality-test output showing the activity-data check.
 
 ---
 

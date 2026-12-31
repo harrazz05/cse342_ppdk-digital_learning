@@ -240,14 +240,40 @@ function starTotals() {
 
 export function getStudents(): Student[] {
   initializeData();
-  const rows = profiles();
+  return readStoredStudents();
+}
+
+// Read-only variants avoid seed writes when the teacher page is opened.
+export function readStoredStudents(): Student[] {
+  const rows = typeof window === 'undefined' || storage().getItem(keys.students) === null
+    ? students
+    : profiles();
   if (typeof window === 'undefined') return rows;
-  // Student owns the reward totals. Overlay them without awarding stars again.
   const totals = starTotals();
   return rows.map(s => {
     const score = totals[s.id];
     return integer(score) ? { ...s, totalStars: score } : s;
   });
+}
+
+export function getStudentStarTotal(id: string, fallback = 0): number {
+  if (typeof window === 'undefined') return fallback;
+  const score = starTotals()[id];
+  return integer(score) ? score : fallback;
+}
+
+export function setStudentStarTotal(id: string, totalStars: number): void {
+  if (!text(id) || !integer(totalStars)) throw new Error('Invalid student star total.');
+  const totals = starTotals();
+  totals[id] = totalStars;
+  write(keys.stars, totals);
+}
+
+export function readStoredActivities(): Activity[] {
+  if (typeof window === 'undefined' || storage().getItem(keys.activities) === null) {
+    return activities;
+  }
+  return readList(keys.activities, validActivity, a => a.id);
 }
 
 export function getStudentById(id: string) {

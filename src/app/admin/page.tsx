@@ -1,6 +1,9 @@
 'use client';
 
 import Link from 'next/link';
+import CloudWorkspace, { type Workspace } from '../cloud-workspace';
+import { changeProfile } from '@/lib/firestore';
+import { logout } from '@/lib/firebase';
 import {
   useCallback,
   useEffect,
@@ -785,6 +788,13 @@ function ConfirmDialog({
  * ============================================================================ */
 
 export default function AdminPage() {
+  return <CloudWorkspace role="admin">{cloud => <AdminPanel cloud={cloud} />}</CloudWorkspace>;
+}
+
+function AdminPanel({ cloud }: { cloud?: Workspace }) {
+  const [syncing, setSyncing] = useState(false);
+  const editRevision = useRef(0);
+  const remote = cloud?.data;
   const isOnline = useOnlineStatus();
 
   const [isLoading, setIsLoading] = useState(true);
@@ -828,9 +838,13 @@ export default function AdminPage() {
   const loadAllData = useCallback((showReadyToast = false) => {
     try {
       initializeData();
-      const loadedStudents = getStudents();
-      const loadedActivities = getActivities();
-      const loadedResults = getResults();
+      const loadedStudents = remote?.students ?? getStudents();
+      const loadedActivities = remote?.activities ?? getActivities();
+      const combined = new Map(remote?.results.map(row => [row.recordId, row]));
+      for (const row of getResults()) {
+        if (!remote || row.syncStatus === 'PENDING') combined.set(row.recordId, row);
+      }
+      const loadedResults = Array.from(combined.values());
       const loadedPending = getPendingRecords();
       const loadedStaff = readAdminStaff();
       const loadedConfig = readAdminConfig();
@@ -856,7 +870,7 @@ export default function AdminPage() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [remote, setConfigDraft]);
 
   useEffect(() => {
     const previousTitle = document.title;
@@ -910,6 +924,7 @@ export default function AdminPage() {
   };
 
   const handleEditStudent = (student: Student) => {
+    editRevision.current = remote?.students.find(s => s.id === student.id)?.revision ?? 0;
     setEditingStudentId(student.id);
     setStudentName(student.name);
     setStudentAvatar(student.avatarUrl);
@@ -917,7 +932,7 @@ export default function AdminPage() {
     setStatusMessage(`Editing ${student.name}.`);
   };
 
-  const handleStudentSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleStudentSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const validation = validateStudentInput(
       studentName,
@@ -933,8 +948,15 @@ export default function AdminPage() {
 
     try {
       if (editingStudentId) {
-        updateStudent(editingStudentId, validation.data);
-        syncAuthorizedStudents(getStudents());
+        if (cloud) {
+          const student = cloud.data.students.find(s => s.id === editingStudentId);
+          if (!student) throw new Error('Refresh the student list.');
+          await changeProfile({ ...student, ...validation.data }, editRevision.current);
+          await cloud.refresh();
+        } else {
+          updateStudent(editingStudentId, validation.data);
+          syncAuthorizedStudents(getStudents());
+        }
         setAuditLogs(
           appendAuditLog(
             'STUDENT_UPDATED',
@@ -950,8 +972,13 @@ export default function AdminPage() {
           avatarUrl: validation.data.avatarUrl,
           totalStars: 0,
         };
-        addStudent(newStudent);
-        syncAuthorizedStudents(getStudents());
+        if (cloud) {
+          await changeProfile(newStudent);
+          await cloud.refresh();
+        } else {
+          addStudent(newStudent);
+          syncAuthorizedStudents(getStudents());
+        }
         setAuditLogs(
           appendAuditLog(
             'STUDENT_CREATED',
@@ -1135,7 +1162,7 @@ export default function AdminPage() {
     }
   };
 
-  const handleManualSync = () => {
+  const handleManualSync = async () => {
     if (!isOnline) {
       setAuditLogs(
         appendAuditLog('SYNC_BLOCKED_OFFLINE', 'Sync skipped while device is offline.', 'warning')
@@ -1144,12 +1171,15 @@ export default function AdminPage() {
       return;
     }
     try {
-      const synced = syncPendingRecords();
+      setSyncing(true);
+      setStatusMessage('Checking Firestore…');
+      const synced = await syncPendingRecords();
+      await cloud?.refresh();
       setAuditLogs(
         appendAuditLog(
           'MANUAL_SYNC',
           synced > 0
-            ? `Synced ${synced} pending record(s) to simulated remote store.`
+            ? `Synced ${synced} pending record(s) to Firestore.`
             : 'Queue checked; no pending records required sync.',
           synced > 0 ? 'success' : 'info'
         )
@@ -1164,6 +1194,9 @@ export default function AdminPage() {
       const reason = error instanceof Error ? error.message : 'Sync failed.';
       setAuditLogs(appendAuditLog('SYNC_ERROR', reason, 'error'));
       setStatusMessage(`Sync failed: ${reason}`);
+      loadAllData(false);
+    } finally {
+      setSyncing(false);
     }
   };
 
@@ -1189,12 +1222,19 @@ export default function AdminPage() {
     setStatusMessage('Exported audit log JSON.');
   };
 
-  const handleConfirmModal = () => {
+  const handleConfirmModal = async () => {
     if (!modal) return;
     try {
       if (modal.type === 'delete-student' && modal.targetId) {
-        deleteStudent(modal.targetId);
-        syncAuthorizedStudents(getStudents());
+        if (cloud) {
+          const student = cloud.data.students.find(s => s.id === modal.targetId);
+          if (!student) throw new Error('Refresh the student list.');
+          await changeProfile(student, student.revision, false);
+          await cloud.refresh();
+        } else {
+          deleteStudent(modal.targetId);
+          syncAuthorizedStudents(getStudents());
+        }
         if (editingStudentId === modal.targetId) resetStudentForm();
         setAuditLogs(
           appendAuditLog(
@@ -1311,7 +1351,7 @@ export default function AdminPage() {
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <Link
-              href="/"
+              href="/" onClick={() => void logout()}
               className={`${FOCUS} inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm font-medium text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-900`}
             >
               <Icons.ArrowLeft />
@@ -1341,7 +1381,7 @@ export default function AdminPage() {
             <button
               type="button"
               onClick={handleManualSync}
-              disabled={!isOnline}
+              disabled={!isOnline || syncing}
               className={BTN_SECONDARY}
             >
               <Icons.Refresh />
@@ -1399,8 +1439,7 @@ export default function AdminPage() {
             <p className="font-medium text-zinc-700">{config.activeClass}</p>
             <p className="mt-0.5">{config.environment}</p>
             <p className="mt-2 leading-relaxed text-[11px]">
-              Local prototype using <code className="rounded bg-zinc-100 px-1">localStorage</code>.
-              Server RBAC &amp; RLS apply in production.
+              Staff directory and settings are local. Firebase roles are managed separately.
             </p>
           </div>
         </aside>
@@ -1481,7 +1520,7 @@ export default function AdminPage() {
               <MetricCard
                 label="Synced Results"
                 value={syncedCount}
-                hint="Simulated remote"
+                hint={cloud ? 'Firestore records' : 'Previously confirmed'}
                 icon={<Icons.Activity />}
               />
               <MetricCard
@@ -1496,8 +1535,7 @@ export default function AdminPage() {
             <div className="flex items-start gap-2 rounded-md border border-zinc-200 bg-white px-3.5 py-2.5 text-xs text-zinc-500 lg:hidden">
               <Icons.Info />
               <p>
-                Prototype mode: persisted in <code className="rounded bg-zinc-100 px-1">localStorage</code>.
-                Server-side RBAC, RLS, and rate limiting apply in production.
+                {cloud ? 'Cloud profiles and results · Local QA queue' : 'Local prototype · Firebase not configured'}
               </p>
             </div>
 
@@ -2166,7 +2204,7 @@ export default function AdminPage() {
                     <button
                       type="button"
                       onClick={handleManualSync}
-                      disabled={!isOnline}
+                      disabled={!isOnline || syncing}
                       className={BTN_PRIMARY}
                     >
                       <Icons.Refresh />

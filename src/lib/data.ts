@@ -1,3 +1,5 @@
+import { cloudEnabled, cloudError, destination, identity } from './firebase';
+
 export type Domain = 'literacy' | 'numeracy' | 'cognitive' | 'communication' | 'social';
 export type SyncStatus = 'PENDING' | 'SYNCED';
 
@@ -142,7 +144,6 @@ const keys = {
   students: 'ppdk_students',
   activities: 'ppdk_activities',
   results: 'ppdk_activity_results_queue',
-  remote: 'ppdk_mock_remote_results',
   stars: 'ppdk_student_stars',
   selected: 'ppdk_selected_student_id',
 };
@@ -164,11 +165,11 @@ function integer(value: unknown, min = 0): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= min;
 }
 
-function validStudent(s: unknown): s is Student {
+export function validStudent(s: unknown): s is Student {
   return object(s) && text(s.id) && text(s.name) && text(s.avatarUrl) && integer(s.totalStars);
 }
 
-function validResult(r: unknown): r is ActivityResult {
+export function validResult(r: unknown): r is ActivityResult {
   return object(r) && text(r.recordId) && text(r.studentId) && text(r.activityId) &&
     integer(r.attempts, 1) && typeof r.accuracy === 'number' && r.accuracy >= 0 && r.accuracy <= 100 &&
     integer(r.completionTimeSec) && integer(r.starsEarned) && r.starsEarned <= 3 &&
@@ -181,7 +182,7 @@ function validOptions(list: unknown): list is ActivityOption[] {
     (o.emoji === undefined || text(o.emoji))) && new Set(list.map(o => o.id)).size === list.length;
 }
 
-function validActivity(a: unknown): a is Activity {
+export function validActivity(a: unknown): a is Activity {
   if (!object(a) || !text(a.id) || !text(a.title) || !text(a.domain) ||
     !['literacy', 'numeracy', 'cognitive', 'communication', 'social'].includes(a.domain) ||
     ![a.description, a.prompt, a.promptEmoji, a.itemLabel, a.itemEmoji]
@@ -285,7 +286,6 @@ export function deleteStudent(id: string) {
 
 export function getActivities(): Activity[] {
   initializeData();
-  retryWhenOnline();
   return readList(keys.activities, validActivity, a => a.id);
 }
 
@@ -302,12 +302,39 @@ export function saveActivity(activity: Activity) {
   write(keys.activities, rows);
 }
 
-function resultsAt(key: string) {
-  return readList(key, validResult, r => r.recordId);
+// Each result has its own durable key so simultaneous tabs cannot replace one another's work.
+// Keep the old array as a compatibility view for earlier versions and DevTools.
+const prefix = 'ppdk_result:';
+type Stored = ActivityResult & { acknowledgedBy?: string };
+
+function journalKeys() {
+  return Object.keys(storage()).filter(key => key.startsWith(prefix));
 }
 
-export function getResults() {
-  return resultsAt(keys.results);
+export function getResults(): ActivityResult[] {
+  if (typeof window === 'undefined') return [];
+  const previous = readList(keys.results, validResult, r => r.recordId);
+  const rows = new Map<string, Stored>(previous.map(r => [r.recordId, r]));
+  for (const key of journalKeys()) {
+    const raw = storage().getItem(key);
+    if (raw === null) continue;
+    const row: unknown = JSON.parse(raw);
+    if (!validResult(row) || prefix + row.recordId !== key) throw new Error('Invalid saved result.');
+    const existing = rows.get(row.recordId);
+    if (existing && !sameResult(existing, row)) throw new Error('Conflicting result ID.');
+    rows.set(row.recordId, row);
+  }
+  return Array.from(rows.values(), (row): ActivityResult => ({
+    ...row,
+    syncStatus: destination && row.acknowledgedBy === destination ? 'SYNCED' : 'PENDING',
+  })).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+function refreshQueue() {
+  const rows = getResults();
+  const value = JSON.stringify(rows);
+  if (storage().getItem(keys.results) !== value) storage().setItem(keys.results, value);
+  window.dispatchEvent(new StorageEvent('storage', { key: keys.results }));
 }
 
 export function getResultsByStudentId(id: string) {
@@ -318,84 +345,132 @@ export function getPendingRecords() {
   return getResults().filter(r => r.syncStatus === 'PENDING');
 }
 
-function sameResult(a: ActivityResult, b: ActivityResult) {
+export function sameResult(a: ActivityResult, b: ActivityResult) {
   return a.recordId === b.recordId && a.studentId === b.studentId &&
-    a.activityId === b.activityId && a.createdAt === b.createdAt &&
+    a.activityId === b.activityId && Date.parse(a.createdAt) === Date.parse(b.createdAt) &&
     a.attempts === b.attempts && a.accuracy === b.accuracy &&
     a.completionTimeSec === b.completionTimeSec && a.starsEarned === b.starsEarned;
 }
 
-// The caller supplies a stable ID for all retries of one completion.
 export function saveResult(result: ActivityResult): boolean {
-  const pending: ActivityResult = { ...result, syncStatus: 'PENDING' };
-  if (!validResult(pending)) throw new Error('Invalid activity result.');
-  const rows = getResults();
-  const previous = rows.find(r => r.recordId === pending.recordId);
-  if (previous && !sameResult(previous, pending)) throw new Error('Conflicting record ID.');
-  if (!previous) write(keys.results, [pending, ...rows]);
-  retryWhenOnline();
+  const row: Stored = { ...result, syncStatus: 'PENDING' };
+  delete row.acknowledgedBy;
+  if (!validResult(row)) throw new Error('Invalid activity result.');
+  const previous = getResults().find(r => r.recordId === row.recordId);
+  if (previous && !sameResult(previous, row)) throw new Error('Conflicting record ID.');
+  if (!previous) write(prefix + row.recordId, row);
+  try {
+    refreshQueue();
+  } catch {
+    // The journal is authoritative even if the compatibility array no longer fits.
+    notify('Result saved. Free browser storage to update the queue display.');
+  }
+  retries = 0;
+  scheduleSync();
   return !previous;
 }
 
-// Simulation only. A real API must acknowledge IDs after committing the batch.
-function mockUpload(batch: ActivityResult[]): Set<string> {
-  const remote = new Map(resultsAt(keys.remote).map(r => [r.recordId, r]));
-  for (const row of batch) {
-    const previous = remote.get(row.recordId);
-    if (!previous) remote.set(row.recordId, { ...row, syncStatus: 'SYNCED' });
-  }
-  write(keys.remote, Array.from(remote.values()));
-  const stored = new Map(resultsAt(keys.remote).map(r => [r.recordId, r]));
-  const acknowledged = new Set<string>();
-  for (const row of batch) {
-    const copy = stored.get(row.recordId);
-    if (copy?.syncStatus === 'SYNCED' && sameResult(copy, row)) acknowledged.add(row.recordId);
-  }
-  return acknowledged;
+let active: Promise<number> | undefined;
+let timer: number | undefined;
+let retries = 0;
+let generation = 0;
+
+function notify(message: string) {
+  window.dispatchEvent(new CustomEvent('ppdk-sync', { detail: message }));
 }
 
-export function syncPendingRecords(): number {
-  if (typeof window === 'undefined' || !window.navigator.onLine) return 0;
+async function uploadPending(manual: boolean) {
+  const version = generation;
+  if (!cloudEnabled) throw new Error('Firebase is not configured. Results stay on this device.');
+  if (!navigator.onLine) throw new Error('Offline. Results will retry on reconnection.');
   const pending = getPendingRecords();
   if (!pending.length) return 0;
-  const ids = mockUpload(pending);
-  if (!ids.size || !window.navigator.onLine) return 0;
-  const rows = getResults();
+  const account = await identity();
+  // A staff session must not silently import someone else's local history.
+  const eligible = pending.filter(row => account.role === 'student'
+    ? row.studentId === account.studentId : manual && account.role === 'admin');
+  if (!eligible.length) {
+    if (!manual) {
+      notify('Pending results need their linked student account or administrator sync.');
+      return 0;
+    }
+    throw new Error('Use the linked student account or run an administrator sync.');
+  }
+  const { uploadResult } = await import('./firestore');
   let count = 0;
-  for (const row of rows) {
-    if (row.syncStatus === 'PENDING' && ids.has(row.recordId)) {
-      row.syncStatus = 'SYNCED';
-      count++;
+  let failure = '';
+  for (const row of eligible) {
+    if (version !== generation || !navigator.onLine) break;
+    try {
+      await uploadResult(row, account.uid);
+      if (version !== generation) break;
+      const latest = getResults().find(r => r.recordId === row.recordId);
+      if (latest && sameResult(latest, row)) {
+        write(prefix + row.recordId, { ...latest, syncStatus: 'SYNCED', acknowledgedBy: destination });
+        count++;
+      }
+    } catch (error) {
+      failure = cloudError(error);
     }
   }
-  if (count) {
-    write(keys.results, rows);
-    // Native storage events only reach other tabs. Refresh Student's queue here too.
-    window.dispatchEvent(new StorageEvent('storage', { key: keys.results }));
-  }
+  refreshQueue();
+  if (!navigator.onLine) throw new Error('Connection interrupted. Check pending results.');
+  if (failure) throw new Error(`${count} confirmed. ${failure} Unconfirmed results remain pending.`);
   return count;
 }
 
-// Also covers direct visits to /student, where Home is unmounted.
-function retryWhenOnline() {
+export function syncPendingRecords(manual = true): Promise<number> {
+  if (active) return manual ? active.catch(() => 0).then(() => syncPendingRecords(true)) : active;
+  const run = () => uploadPending(manual);
+  const task = async () => navigator.locks ? await navigator.locks.request('ppdk-upload', run) : run();
+  active = task().finally(() => { active = undefined; });
+  return active;
+}
+
+function scheduleSync(delay = 50) {
   if (typeof window === 'undefined') return;
-  if (window.navigator.onLine) window.setTimeout(attemptSync, 0);
-  else window.addEventListener('online', attemptSync, { once: true });
+  window.clearTimeout(timer);
+  timer = window.setTimeout(async () => {
+    if (active) {
+      await active.catch(() => 0);
+      scheduleSync();
+      return;
+    }
+    try {
+      if (!getPendingRecords().length) return;
+      refreshQueue();
+      const count = await syncPendingRecords(false);
+      retries = 0;
+      if (count) notify(`${count} confirmed by Firestore.`);
+    } catch (error) {
+      notify(cloudError(error));
+      const permanent = error instanceof Error && /Sign in|denied|role|setup|Conflicting/.test(error.message);
+      if (!permanent && cloudEnabled && navigator.onLine && retries < 4) scheduleSync(2000 * 2 ** retries++);
+    }
+  }, delay);
 }
 
-function attemptSync() {
-  try {
-    syncPendingRecords();
-    if (getPendingRecords().length) window.addEventListener('online', attemptSync, { once: true });
-  } catch {
-    // The local write already succeeded. Leave records queued for manual retry.
-    window.addEventListener('online', attemptSync, { once: true });
-  }
+export function watchQueue() {
+  const reconnect = () => { retries = 0; scheduleSync(); };
+  const changed = (event: StorageEvent) => {
+    if (event.key?.startsWith(prefix)) reconnect();
+  };
+  window.addEventListener('online', reconnect);
+  window.addEventListener('storage', changed);
+  window.addEventListener('pageshow', reconnect);
+  reconnect();
+  return () => {
+    window.removeEventListener('online', reconnect);
+    window.removeEventListener('storage', changed);
+    window.removeEventListener('pageshow', reconnect);
+  };
 }
 
-// Admin demo reset only. The caller should confirm before discarding local work.
+// Reset only local demo data. Never issue cloud deletes.
 export function resetData() {
+  generation++;
+  window.clearTimeout(timer);
   const db = storage();
-  for (const key of Object.values(keys)) db.removeItem(key);
+  for (const key of [...Object.values(keys), ...journalKeys()]) db.removeItem(key);
   initializeData();
 }

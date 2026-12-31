@@ -1,13 +1,15 @@
 'use client';
 
+import { GoogleSignIn } from './google-sign-in';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { DEMO_STAFF_ACCOUNTS } from '@/lib/demo-staff-accounts';
+import { cloudEnabled, cloudError, login, logout, signInMessage } from '@/lib/firebase';
+import { DEMO_STAFF_ACCOUNTS, matchesDemo } from '@/lib/demo-staff-accounts';
 import {
   getPendingRecords,
   initializeData,
-  syncPendingRecords,
+  syncPendingRecords, watchQueue,
 } from '@/lib/data';
 
 type Role = 'student' | 'teacher' | 'admin';
@@ -25,19 +27,21 @@ export default function Home() {
   const [syncMessage, setSyncMessage] = useState('');
   const [role, setRole] = useState<Role>('student');
   const [staffNotice, setStaffNotice] = useState('');
-  const refresh = useCallback((sync: boolean, manual = false) => {
+  const [busy, setBusy] = useState(false);
+  const refresh = useCallback(async (sync: boolean, manual = false) => {
     const connected = navigator.onLine;
     setOnline(connected);
     try {
       initializeData();
       setPending(getPendingRecords().length);
       if (!sync || !connected) {
-        setSyncMessage('');
+        if (!connected) setSyncMessage('');
         return;
       }
 
       try {
-        const saved = syncPendingRecords();
+        setBusy(true);
+        const saved = await syncPendingRecords(manual);
         const remaining = getPendingRecords().length;
         setPending(remaining);
         if (remaining > 0) {
@@ -49,10 +53,10 @@ export default function Home() {
         } else {
           setSyncMessage(manual ? 'All results are up to date.' : '');
         }
-      } catch {
-        setSyncMessage(
-          'Sync failed. Results are still on this device. Try again.'
-        );
+      } catch (error) {
+        setSyncMessage(cloudError(error));
+      } finally {
+        setBusy(false);
       }
     } catch {
       setPending(null);
@@ -63,7 +67,10 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    const reconnect = () => refresh(true);
+    const stop = watchQueue();
+    const feedback = (e: Event) => setSyncMessage((e as CustomEvent<string>).detail);
+    window.addEventListener('ppdk-sync', feedback);
+    const reconnect = () => refresh(false);
     const update = () => refresh(false);
     const frameId = window.requestAnimationFrame(reconnect);
     window.addEventListener('online', reconnect);
@@ -71,6 +78,8 @@ export default function Home() {
     window.addEventListener('storage', update);
     window.addEventListener('pageshow', reconnect);
     return () => {
+      stop();
+      window.removeEventListener('ppdk-sync', feedback);
       window.cancelAnimationFrame(frameId);
       window.removeEventListener('online', reconnect);
       window.removeEventListener('offline', update);
@@ -79,20 +88,32 @@ export default function Home() {
     };
   }, [refresh]);
 
-  function handleStaffSignIn(event: FormEvent<HTMLFormElement>) {
+  async function handleStaffSignIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (role !== 'teacher' && role !== 'admin') return;
+    if (busy || (role !== 'teacher' && role !== 'admin')) return;
 
     const formData = new FormData(event.currentTarget);
     const email = String(formData.get('identity') ?? '')
       .trim()
       .toLocaleLowerCase();
     const password = String(formData.get('password') ?? '');
+    if (cloudEnabled) {
+      setBusy(true);
+      try {
+        await login(email, password, role);
+        router.push('/' + role);
+      } catch (error) {
+        setStaffNotice(signInMessage(error));
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     const account = DEMO_STAFF_ACCOUNTS.find(
       (demoAccount) => demoAccount.email === email
     );
 
-    if (!account || account.password !== password) {
+    if (!account || !(await matchesDemo(account, password))) {
       setStaffNotice('Email or password is incorrect. Use a demo account below.');
       return;
     }
@@ -200,6 +221,7 @@ export default function Home() {
                 <button
                   key={item.id}
                   type="button"
+                  disabled={busy}
                   aria-pressed={isSelected}
                   onClick={() => selectRole(item.id)}
                   className={`flex min-h-24 flex-col items-center justify-center gap-2 rounded-2xl border-2 px-2 py-3 text-center transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7155a3] ${
@@ -230,7 +252,7 @@ export default function Home() {
               <p className="mt-2 text-sm leading-6 text-slate-600">
                 Choose the sign-in option that works best for you.
               </p>
-              <div className="mt-6 grid gap-3 sm:grid-cols-2">
+              <div inert={busy} className="mt-6 grid gap-3 sm:grid-cols-2">
                 <Link
                   href="/student/account"
                   className="flex min-h-20 flex-col justify-center rounded-2xl bg-[#5b3b91] px-5 py-3 text-left text-white shadow-[0_5px_0_0_#392268] transition hover:bg-[#4d327b] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#392268] active:translate-y-1 active:shadow-none"
@@ -243,7 +265,7 @@ export default function Home() {
                   </span>
                 </Link>
                 <Link
-                  href="/student"
+                  href="/student" onClick={() => void logout().catch(() => {})}
                   className="flex min-h-20 flex-col justify-center rounded-2xl border-2 border-[#7155a3] bg-white px-5 py-3 text-left text-[#392268] transition hover:bg-[#f5f1fb] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#392268]"
                 >
                   <span className="font-bold">Picture login</span>
@@ -252,8 +274,10 @@ export default function Home() {
                   </span>
                 </Link>
               </div>
+              <GoogleSignIn role="student" disabled={busy} onBusy={setBusy} onError={setStaffNotice} />
+              {staffNotice && <p role="alert" className="mt-3 text-sm text-rose-800">{staffNotice}</p>}
               <p className="mt-4 text-center text-xs text-slate-500">
-                New account? Ask your teacher for a signup code.
+                {cloudEnabled ? 'Use your linked Firebase email for cloud sync. Picture login works locally.' : 'New account? Ask your teacher for a signup code.'}
               </p>
             </div>
           ) : (
@@ -304,11 +328,12 @@ export default function Home() {
               />
 
               <button
-                type="submit"
+                type="submit" disabled={busy}
                 className="mt-6 min-h-14 w-full rounded-2xl bg-[#5b3b91] px-5 py-3 text-base font-bold text-white transition hover:bg-[#4d327b] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#392268]"
               >
                 Sign in as {role === 'teacher' ? 'teacher' : 'administrator'}
               </button>
+              <GoogleSignIn role={role} disabled={busy} onBusy={setBusy} onError={setStaffNotice} />
               {staffNotice && (
                 <p
                   role="alert"
@@ -317,7 +342,7 @@ export default function Home() {
                   {staffNotice}
                 </p>
               )}
-              <details className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
+              {!cloudEnabled && <><details className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
                 <summary className="cursor-pointer text-sm font-bold text-slate-700">
                   Demo {role} email accounts
                 </summary>
@@ -332,9 +357,7 @@ export default function Home() {
                       <p>
                         Email: <code className="font-bold">{account.email}</code>
                       </p>
-                      <p className="mt-1">
-                        Password: <code className="font-bold">{account.password}</code>
-                      </p>
+
                     </li>
                   ))}
                 </ul>
@@ -343,7 +366,7 @@ export default function Home() {
                 These are fictional demo accounts only; no real mailboxes are
                 created. Credentials are checked in the browser and are not
                 secure for production.
-              </p>
+              </p></>}
             </form>
           )}
 
@@ -360,15 +383,15 @@ export default function Home() {
                 ? 'Pending count unavailable'
                 : `${pending} pending`}
             </p>
-            <p>Simulated sync · This device only</p>
+            <p>{cloudEnabled ? 'Firebase · Sign in to sync' : 'Firebase not configured · Local only'}</p>
           </div>
           <button
             type="button"
-            disabled={!online}
+            disabled={!online || busy}
             onClick={() => refresh(true, true)}
             className="min-h-12 cursor-pointer rounded-xl border border-slate-400 bg-white px-5 font-bold hover:bg-indigo-50 disabled:cursor-default disabled:bg-slate-100 disabled:text-slate-600"
           >
-            Sync now
+            {busy ? 'Working…' : 'Sync now'}
           </button>
         </div>
         <p role="status" className="mt-2 min-h-5">

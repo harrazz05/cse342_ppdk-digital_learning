@@ -1,0 +1,75 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function user() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+    function staff() {
+      return request.auth != null && user().role in ['teacher', 'admin'];
+    }
+    function admin() {
+      return request.auth != null && user().role == 'admin';
+    }
+    function owns(id) {
+      return request.auth != null && user().role == 'student' && user().studentId == id;
+    }
+    function validId(id) {
+      return id is string && id.matches('[A-Za-z0-9_-]{1,128}');
+    }
+    match /users/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      // Provision roles in the console only.
+    }
+    match /students/{id} {
+      allow get: if staff() || (owns(id) && resource.data.active);
+      allow list: if staff();
+      function valid(s) {
+        return s.keys().hasOnly(['id','name','avatarUrl','totalStars','active','revision','updatedAt'])
+          && s.id == id && validId(id) && s.name is string && s.name.size() > 0 && s.name.size() <= 100
+          && s.avatarUrl is string && s.avatarUrl.size() > 0 && s.avatarUrl.size() <= 2048
+          && s.totalStars is int && s.totalStars >= 0 && s.active is bool
+          && s.revision is int && s.updatedAt == request.time;
+      }
+      allow create: if admin() && valid(request.resource.data)
+        && request.resource.data.active && request.resource.data.revision == 1;
+      allow update: if admin() && resource.data.active && valid(request.resource.data)
+        && request.resource.data.revision == resource.data.revision + 1
+        && request.resource.data.totalStars == resource.data.totalStars;
+    }
+    match /activities/{id} {
+      allow read: if staff() || (request.auth != null && user().role == 'student');
+      function valid(a) {
+        return validId(id) && a.id == id && a.title is string && a.title.size() > 0
+          && a.title.size() <= 150
+          && a.keys().hasOnly(['id','title','domain','format','description','prompt','promptEmoji',
+            'options','correctAnswer','targetCount','itemEmoji','itemLabel','numberOptions','categories','items'])
+          && a.domain in ['literacy','numeracy','cognitive','communication','social']
+          && ((a.format == 'matching' && a.options is list && a.options.size() >= 2
+               && a.options.size() <= 4 && a.correctAnswer is string)
+            || (a.format == 'counting' && a.targetCount is int && a.targetCount >= 1 && a.targetCount <= 20)
+            || (a.format == 'sorting' && a.categories is list && a.categories.size() == 2
+               && a.items is list && a.items.size() > 0));
+      }
+      allow create, update: if admin() && valid(request.resource.data);
+    }
+    match /activityResults/{id} {
+      allow get: if staff() || (request.auth != null && user().role == 'student'
+        && (!exists(/databases/$(database)/documents/activityResults/$(id)) || owns(resource.data.studentId)));
+      allow list: if staff() || owns(resource.data.studentId);
+      function valid(r) {
+        return r.keys().hasOnly(['recordId','studentId','activityId','attempts','accuracy',
+          'completionTimeSec','starsEarned','syncStatus','createdAt','receivedAt','submittedBy'])
+          && validId(id) && r.recordId == id && validId(r.studentId) && validId(r.activityId)
+          && r.attempts is int && r.attempts > 0 && r.accuracy is number && r.accuracy >= 0 && r.accuracy <= 100
+          && r.completionTimeSec is int && r.completionTimeSec >= 0
+          && r.starsEarned is int && r.starsEarned >= 0 && r.starsEarned <= 3
+          && r.createdAt is timestamp && r.receivedAt == request.time
+          && r.submittedBy == request.auth.uid && r.syncStatus == 'SYNCED'
+          && get(/databases/$(database)/documents/students/$(r.studentId)).data.active
+          && exists(/databases/$(database)/documents/activities/$(r.activityId));
+      }
+      // Admin can reconcile historic device records. Results are immutable.
+      allow create: if (admin() || owns(request.resource.data.studentId)) && valid(request.resource.data);
+    }
+  }
+}

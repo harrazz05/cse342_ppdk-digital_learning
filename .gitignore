@@ -45,3 +45,6 @@ PPDK USM Digital Learning Platform — Task Division.md
 Cse341 System Architecture Report_group 2 .md
 CKS221-CSE341-Assignment_Instructions-2026.md
 ADMIN_MODULE_NOTES.md
+!.env.example
+.firebase/
+*-debug.log

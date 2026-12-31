@@ -1,5 +1,7 @@
 'use client';
 
+import CloudWorkspace, { type Workspace } from './cloud-workspace';
+import { logout } from '@/lib/firebase';
 import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { DEMO_STAFF_ACCOUNTS } from '@/lib/demo-staff-accounts';
@@ -15,7 +17,12 @@ import { removeStudentAccount } from '@/lib/student-accounts';
 const STUDENT_AVATARS = ['🦋', '🦁', '🐼', '🐬', '🐸', '🐰', '🐢', '🦉'];
 
 export default function StaffProfileManager({ role }: { role: StaffRole }) {
-  const [profiles, setProfiles] = useState<AuthorizedStudent[]>([]);
+  return <CloudWorkspace role={role}>{cloud => <Profiles role={role} cloud={cloud} />}</CloudWorkspace>;
+}
+
+function Profiles({ role, cloud }: { role: StaffRole; cloud?: Workspace }) {
+  const [localProfiles, setProfiles] = useState<AuthorizedStudent[]>([]);
+  const profiles = cloud?.data.students ?? localProfiles;
   const [name, setName] = useState('');
   const [avatarUrl, setAvatarUrl] = useState(STUDENT_AVATARS[0]);
   const [message, setMessage] = useState('');
@@ -37,13 +44,14 @@ export default function StaffProfileManager({ role }: { role: StaffRole }) {
   }, []);
 
   useEffect(() => {
+    if (cloud) return;
     const frameId = window.requestAnimationFrame(refreshProfiles);
     window.addEventListener('storage', refreshProfiles);
     return () => {
       window.cancelAnimationFrame(frameId);
       window.removeEventListener('storage', refreshProfiles);
     };
-  }, [refreshProfiles]);
+  }, [refreshProfiles, cloud]);
 
   function handleAuthorize(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -63,7 +71,7 @@ export default function StaffProfileManager({ role }: { role: StaffRole }) {
     }
   }
 
-  function handleRevoke(student: AuthorizedStudent) {
+  function handleRevoke(student: { id: string; name: string }) {
     if (!window.confirm(`Remove ${student.name} from picture login?`)) return;
     try {
       removeStudentAccount(student.id);
@@ -94,7 +102,7 @@ export default function StaffProfileManager({ role }: { role: StaffRole }) {
             </h1>
           </div>
           <Link
-            href="/"
+            href="/" onClick={() => void logout()}
             className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50"
           >
             Log out
@@ -105,10 +113,8 @@ export default function StaffProfileManager({ role }: { role: StaffRole }) {
           role="note"
           className="mb-6 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm leading-6 text-amber-950"
         >
-          <strong>Prototype only:</strong> this workspace and its profile
-          approvals are stored in this browser. Staff authentication is not
-          connected, so this is not secure authorization and must not be used
-          with real student data.
+          {cloud ? 'Cloud profiles require linked Firebase accounts. Staff IDs only unlock local picture login.' :
+            'Local demo only. Use fictional student data.'}
         </div>
 
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
@@ -136,6 +142,11 @@ export default function StaffProfileManager({ role }: { role: StaffRole }) {
               )}
             </ul>
           </section>
+          {cloud && role === 'teacher' && (
+            <ul className="mb-4">
+              {profiles.map(s => <li className="p-2" key={s.id}>{s.avatarUrl} {s.name} · {s.id}</li>)}
+            </ul>
+          )}
           {role === 'teacher' && (
             <p className="mb-6 rounded-2xl border border-indigo-200 bg-indigo-50 p-5 text-sm leading-6 text-indigo-950">
               You do not need to create student picture profiles here. Students
@@ -253,8 +264,7 @@ export default function StaffProfileManager({ role }: { role: StaffRole }) {
                           {student.name}
                         </p>
                         <p className="text-xs text-slate-500">
-                          Authorized by {student.authorizedBy} ·{' '}
-                          {new Date(student.authorizedAt).toLocaleDateString()}
+                          {'authorizedBy' in student ? `Authorized by ${student.authorizedBy} · ${new Date(student.authorizedAt).toLocaleDateString()}` : student.id}
                         </p>
                       </div>
                     </div>
@@ -272,6 +282,19 @@ export default function StaffProfileManager({ role }: { role: StaffRole }) {
             </div>
           )}
         </section>
+        {cloud && (
+          <section className="mt-6 rounded-3xl bg-white p-6">
+            <h2 className="text-xl font-bold">Activity results ({cloud.data.results.length})</h2>
+            {cloud.data.results.map(row => (
+              <p key={row.recordId} className="border-b border-slate-200 py-3">
+                <strong>{profiles.find(s => s.id === row.studentId)?.name ?? row.studentId}</strong>
+                {' · '}{cloud.data.activities.find(a => a.id === row.activityId)?.title ?? row.activityId}
+                {' · '}{row.accuracy}% · {row.attempts} attempts · {row.completionTimeSec}s · {row.starsEarned} stars
+                {' · '}{new Date(row.createdAt).toLocaleString()}
+              </p>
+            ))}
+          </section>
+        )}
       </div>
     </main>
   );

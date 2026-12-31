@@ -1,5 +1,7 @@
 'use client';
 
+import { cloudEnabled, signInMessage, login, logout } from '@/lib/firebase';
+import { GoogleSignIn } from '../../google-sign-in';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
@@ -20,6 +22,7 @@ const ACCOUNT_LOGIN_STUDENT_ID_STORAGE_KEY = 'ppdk_student_account_login_id';
 export default function StudentAccountPage() {
   const router = useRouter();
   const [mode, setMode] = useState<'sign-in' | 'create'>('sign-in');
+  const [useFirebase, setUseFirebase] = useState(cloudEnabled);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
@@ -37,10 +40,21 @@ export default function StudentAccountPage() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isSubmitting) return;
     setIsSubmitting(true);
     setMessage('');
 
     try {
+      if (cloudEnabled && mode === 'sign-in' && useFirebase) {
+        try {
+          await login(username.trim(), password, 'student');
+          router.push('/student');
+          return;
+        } catch (error) {
+          throw new Error(signInMessage(error));
+        }
+      }
+      if (cloudEnabled) await logout().catch(() => {});
       if (mode === 'create') {
         if (!isTeacherIdValidForSignup(teacherId)) {
           throw new Error('That teacher ID is not valid. Please check with your teacher.');
@@ -118,6 +132,7 @@ export default function StudentAccountPage() {
         >
           <button
             type="button"
+            disabled={isSubmitting}
             role="tab"
             aria-selected={mode === 'sign-in'}
             onClick={() => changeMode('sign-in')}
@@ -131,6 +146,7 @@ export default function StudentAccountPage() {
           </button>
           <button
             type="button"
+            disabled={isSubmitting}
             role="tab"
             aria-selected={mode === 'create'}
             onClick={() => changeMode('create')}
@@ -211,11 +227,17 @@ export default function StudentAccountPage() {
           )}
 
           <div>
+            {cloudEnabled && mode === 'sign-in' && (
+              <label className="mb-4 flex items-center gap-2 font-bold">
+                <input type="checkbox" checked={useFirebase} onChange={e => setUseFirebase(e.target.checked)} />
+                Use linked Firebase account
+              </label>
+            )}
             <label
               htmlFor="student-username"
               className="mb-2 block text-sm font-bold text-slate-700"
             >
-              Username
+              {useFirebase && mode === 'sign-in' ? 'Firebase email' : 'Local username'}
             </label>
             <input
               id="student-username"
@@ -223,10 +245,10 @@ export default function StudentAccountPage() {
               onChange={(event) => setUsername(event.target.value)}
               required
               minLength={3}
-              maxLength={30}
+              maxLength={mode === 'sign-in' ? 254 : 30}
               autoComplete="username"
               className="min-h-12 w-full rounded-xl border border-slate-300 px-4 outline-none focus:border-[#7155a3] focus:ring-4 focus:ring-[#7155a3]/15"
-              placeholder="Choose a username"
+              placeholder={useFirebase && mode === 'sign-in' ? 'Firebase email' : 'Choose a username'}
             />
           </div>
           <div>
@@ -268,6 +290,11 @@ export default function StudentAccountPage() {
           </button>
         </form>
 
+        {mode === 'sign-in' && (
+          <GoogleSignIn role="student" disabled={isSubmitting} onBusy={setIsSubmitting}
+            onError={notice => { setIsError(true); setMessage(notice); }} />
+        )}
+
         {message && (
           <p
             role={isError ? 'alert' : 'status'}
@@ -282,9 +309,8 @@ export default function StudentAccountPage() {
         )}
 
         <p className="mt-6 rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-900">
-          Demo only: student accounts are stored in this
-          browser. This is not a secure authentication system; do not use real
-          passwords or personal student information.
+          Local usernames and picture login are for demonstrations only.
+          Use a registered Firebase or Google account for cloud sync.
         </p>
       </section>
     </main>

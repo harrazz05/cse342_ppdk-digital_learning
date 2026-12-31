@@ -18,6 +18,10 @@ import {
   isPictureLoginAccessValid,
   readAuthorizedStudents,
 } from '@/lib/student-profiles';
+import {
+  getStudentActivities,
+  subscribeToTeacherDashboard,
+} from '@/lib/teacher-dashboard-data';
 
 /* ============================================================================
  * 1. TYPES & INTERFACES
@@ -114,7 +118,7 @@ interface FeedbackState {
   status: 'idle' | 'correct' | 'wrong';
   message: string;
   selectedId: string | null;
-  evalTimeMs: number | null;
+  feedbackTimeMs: number | null;
 }
 
 interface SessionSummary {
@@ -1004,6 +1008,7 @@ function ActivityMenu({
   onClearLocalActivities,
   onReloadActivities,
   localQueue,
+  hasConfiguredAssignments,
 }: {
   student: Student;
   activities: Activity[];
@@ -1013,6 +1018,7 @@ function ActivityMenu({
   onClearLocalActivities: () => void;
   onReloadActivities: () => void;
   localQueue: ActivityResult[];
+  hasConfiguredAssignments: boolean;
 }) {
   const [showLogs, setShowLogs] = useState(false);
 
@@ -1045,20 +1051,23 @@ function ActivityMenu({
             📭
           </div>
           <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
-            No Questions Yet
+            {hasConfiguredAssignments ? 'No Games Right Now' : 'No Questions Yet'}
           </h2>
           <p className="text-base sm:text-lg font-medium text-slate-600 max-w-md">
-            Your teacher has not added any activities yet. You can load sample
-            questions to test all 3 game templates right now.
+            {hasConfiguredAssignments
+              ? 'Your teacher has not picked any games for you yet. Ask your teacher to choose one.'
+              : 'No activities are available yet. You can load sample questions to try the game templates.'}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3 mt-2">
-            <button
-              type="button"
-              onClick={onLoadSampleQuestions}
-              className="min-h-16 px-6 rounded-2xl bg-indigo-600 hover:bg-indigo-700 border-2 border-indigo-700 text-white font-extrabold text-lg shadow-[0_6px_0_0_#4338ca] active:translate-y-1 active:shadow-none transition cursor-pointer"
-            >
-              ✨ Load Sample Questions
-            </button>
+            {!hasConfiguredAssignments && (
+              <button
+                type="button"
+                onClick={onLoadSampleQuestions}
+                className="min-h-16 px-6 rounded-2xl bg-indigo-600 hover:bg-indigo-700 border-2 border-indigo-700 text-white font-extrabold text-lg shadow-[0_6px_0_0_#4338ca] active:translate-y-1 active:shadow-none transition cursor-pointer"
+              >
+                ✨ Load Sample Questions
+              </button>
+            )}
             <button
               type="button"
               onClick={onReloadActivities}
@@ -1239,12 +1248,12 @@ function RoundProgressBar({
           <span className="px-3 py-1 rounded-full bg-white border border-slate-300 text-slate-700 font-bold text-sm">
             Tries: {attempts}
           </span>
-          {feedback.evalTimeMs !== null && (
+          {feedback.feedbackTimeMs !== null && (
             <span
               className="hidden sm:inline-flex items-center px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-xs"
-              title="Local answer evaluation latency"
+              title="Elapsed time from tap to the next frame after feedback appears"
             >
-              ⚡ {feedback.evalTimeMs.toFixed(1)} ms
+              ⚡ {feedback.feedbackTimeMs.toFixed(1)} ms
             </span>
           )}
           <button
@@ -1732,7 +1741,7 @@ const INITIAL_FEEDBACK: FeedbackState = {
   status: 'idle',
   message: '',
   selectedId: null,
-  evalTimeMs: null,
+  feedbackTimeMs: null,
 };
 
 export default function StudentPage() {
@@ -1747,7 +1756,12 @@ export default function StudentPage() {
   const [pictureLoginAttempt, setPictureLoginAttempt] = useState(0);
 
   // Template-driven activities loaded from `@/lib/data` or `localStorage`
-  const [activities, setActivities] = useState<Activity[]>([]);
+  const [assignmentView, setAssignmentView] = useState<{
+    studentId: string;
+    activities: Activity[];
+    hasConfiguredAssignments: boolean;
+    error: string;
+  } | null>(null);
   const [activitySource, setActivitySource] = useState<ActivitySource>('empty');
   const [localQueue, setLocalQueue] = useState<ActivityResult[]>([]);
 
@@ -1763,6 +1777,7 @@ export default function StudentPage() {
 
   // Instant gentle feedback state
   const [feedback, setFeedback] = useState<FeedbackState>(INITIAL_FEEDBACK);
+  const feedbackStartedAtRef = useRef<number | null>(null);
   const [triedWrongIds, setTriedWrongIds] = useState<string[]>([]);
   const [isRoundLocked, setIsRoundLocked] = useState(false);
 
@@ -1783,7 +1798,6 @@ export default function StudentPage() {
 
   const refreshActivities = useCallback(() => {
     const loaded = loadTeacherActivities();
-    setActivities(loaded.activities);
     setActivitySource(loaded.source);
   }, []);
 
@@ -1843,6 +1857,18 @@ export default function StudentPage() {
         refreshActivities();
       } else if (event.key === STORAGE_KEYS.resultsQueue) {
         setLocalQueue(readLocalQueue());
+      } else if (event.key === STORAGE_KEYS.studentStars) {
+        const savedStars = readStudentStarTotals();
+        setStudents((currentStudents) =>
+          currentStudents.map((student) => {
+            const score = savedStars[student.id];
+            return typeof score === 'number' &&
+              Number.isSafeInteger(score) &&
+              score >= 0
+              ? { ...student, totalStars: score }
+              : student;
+          })
+        );
       } else if (event.key === AUTHORIZED_STUDENTS_STORAGE_KEY) {
         try {
           const savedStars = readStudentStarTotals();
@@ -1879,6 +1905,75 @@ export default function StudentPage() {
     [students, selectedStudentId]
   );
 
+  useEffect(() => {
+    if (!selectedStudentId) return;
+    const refreshAssignments = () => {
+      try {
+        const selection = getStudentActivities(selectedStudentId);
+        setAssignmentView({
+          studentId: selectedStudentId,
+          activities: selection.activities,
+          hasConfiguredAssignments: selection.hasConfiguredAssignments,
+          error: '',
+        });
+      } catch (error) {
+        setAssignmentView({
+          studentId: selectedStudentId,
+          activities: [],
+          hasConfiguredAssignments: true,
+          error:
+            error instanceof Error
+              ? error.message
+              : 'Unable to load assigned activities.',
+        });
+      }
+    };
+
+    const frameId = window.requestAnimationFrame(refreshAssignments);
+    const unsubscribe = subscribeToTeacherDashboard(refreshAssignments);
+    return () => {
+      window.cancelAnimationFrame(frameId);
+      unsubscribe();
+    };
+  }, [selectedStudentId]);
+
+  useEffect(() => {
+    if (
+      feedback.status === 'idle' ||
+      feedback.feedbackTimeMs !== null ||
+      feedbackStartedAtRef.current === null
+    ) {
+      return;
+    }
+
+    const frameId = window.requestAnimationFrame(() => {
+      const startedAt = feedbackStartedAtRef.current;
+      if (startedAt === null) return;
+      feedbackStartedAtRef.current = null;
+      const feedbackTimeMs = Math.max(0, performance.now() - startedAt);
+      setFeedback((current) =>
+        current.feedbackTimeMs === null
+          ? { ...current, feedbackTimeMs }
+          : current
+      );
+    });
+
+    return () => window.cancelAnimationFrame(frameId);
+  }, [feedback.feedbackTimeMs, feedback.message, feedback.status]);
+
+  const assignedActivities =
+    assignmentView?.studentId === selectedStudentId
+      ? assignmentView.activities
+      : [];
+  const assignmentError =
+    assignmentView?.studentId === selectedStudentId
+      ? assignmentView.error
+      : '';
+  const hasConfiguredAssignments =
+    assignmentView?.studentId === selectedStudentId
+      ? assignmentView.hasConfiguredAssignments
+      : false;
+
   const pendingCount = useMemo(
     () => localQueue.filter((item) => item.syncStatus === 'PENDING').length,
     [localQueue]
@@ -1889,7 +1984,6 @@ export default function StudentPage() {
   const handleLoadSampleQuestions = useCallback(() => {
     playFeedbackTone('tap', soundEnabled);
     writeActivitiesToLocalStorage(DEMO_SAMPLE_ACTIVITIES);
-    setActivities(DEMO_SAMPLE_ACTIVITIES);
     setActivitySource('localStorage');
   }, [soundEnabled]);
 
@@ -2010,9 +2104,7 @@ export default function StudentPage() {
     });
   }, []);
 
-  /**
-   * Local answer checking (<100ms target — zero network round-trip).
-   */
+  // Measures the tap to the next frame after the feedback state is committed.
   const handleSelectAnswer = useCallback(
     (answerId: string) => {
       if (
@@ -2024,12 +2116,8 @@ export default function StudentPage() {
         return;
       }
 
-      const evalStart =
-        typeof performance !== 'undefined' ? performance.now() : Date.now();
+      feedbackStartedAtRef.current = performance.now();
       const isCorrect = evaluateRoundAnswer(currentRound, answerId);
-      const evalEnd =
-        typeof performance !== 'undefined' ? performance.now() : Date.now();
-      const evalTimeMs = Math.max(0.1, evalEnd - evalStart);
 
       const nextAttempts = attempts + 1;
       setAttempts(nextAttempts);
@@ -2042,7 +2130,7 @@ export default function StudentPage() {
           status: 'wrong',
           message: msg,
           selectedId: answerId,
-          evalTimeMs,
+          feedbackTimeMs: null,
         });
         setTriedWrongIds((prev) =>
           prev.includes(answerId) ? prev : [...prev, answerId]
@@ -2061,7 +2149,7 @@ export default function StudentPage() {
         status: 'correct',
         message: cheerMsg,
         selectedId: answerId,
-        evalTimeMs,
+        feedbackTimeMs: null,
       });
 
       const isFinalRound = currentRoundIndex >= rounds.length - 1;
@@ -2202,16 +2290,29 @@ export default function StudentPage() {
             onSelect={handleSelectStudent}
           />
         ) : !activeActivity || !currentRound ? (
-          <ActivityMenu
-            student={selectedStudent}
-            activities={activities}
-            activitySource={activitySource}
-            onStartActivity={handleStartActivity}
-            onLoadSampleQuestions={handleLoadSampleQuestions}
-            onClearLocalActivities={handleClearLocalActivities}
-            onReloadActivities={refreshActivities}
-            localQueue={localQueue}
-          />
+          <>
+            {assignmentView?.studentId !== selectedStudent.id ? (
+              <p role="status" className="mx-auto mt-4 w-full max-w-4xl rounded-xl bg-indigo-50 p-4 text-indigo-900">
+                Loading your activities…
+              </p>
+            ) : assignmentError ? (
+              <p role="alert" className="mx-auto mt-4 w-full max-w-4xl rounded-xl bg-rose-50 p-4 text-rose-800">
+                {assignmentError}
+              </p>
+            ) : (
+              <ActivityMenu
+                student={selectedStudent}
+                activities={assignedActivities}
+                activitySource={activitySource}
+                onStartActivity={handleStartActivity}
+                onLoadSampleQuestions={handleLoadSampleQuestions}
+                onClearLocalActivities={handleClearLocalActivities}
+                onReloadActivities={refreshActivities}
+                localQueue={localQueue}
+                hasConfiguredAssignments={hasConfiguredAssignments}
+              />
+            )}
+          </>
         ) : (
           <section
             aria-label={activeActivity.title}

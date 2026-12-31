@@ -4,17 +4,23 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { DEMO_STAFF_ACCOUNTS } from '@/lib/demo-staff-accounts';
 import {
-  authorizeStudentProfile,
-  readAuthorizedStudents,
-  removeAuthorizedStudentProfile,
+  authorizeProfile,
+  getAuthorizedProfiles,
+  revokeProfile,
+  subscribeToTeacherDashboard,
   type AuthorizedStudent,
   type StaffRole,
-} from '@/lib/student-profiles';
-import { removeStudentAccount } from '@/lib/student-accounts';
+} from '@/lib/teacher-dashboard-data';
 
 const STUDENT_AVATARS = ['🦋', '🦁', '🐼', '🐬', '🐸', '🐰', '🐢', '🦉'];
 
-export default function StaffProfileManager({ role }: { role: StaffRole }) {
+export default function StaffProfileManager({
+  role,
+  embedded = false,
+}: {
+  role: StaffRole;
+  embedded?: boolean;
+}) {
   const [profiles, setProfiles] = useState<AuthorizedStudent[]>([]);
   const [name, setName] = useState('');
   const [avatarUrl, setAvatarUrl] = useState(STUDENT_AVATARS[0]);
@@ -23,7 +29,7 @@ export default function StaffProfileManager({ role }: { role: StaffRole }) {
 
   const refreshProfiles = useCallback(() => {
     try {
-      setProfiles(readAuthorizedStudents());
+      setProfiles(getAuthorizedProfiles());
       setMessage('');
       setIsError(false);
     } catch (error) {
@@ -38,17 +44,17 @@ export default function StaffProfileManager({ role }: { role: StaffRole }) {
 
   useEffect(() => {
     const frameId = window.requestAnimationFrame(refreshProfiles);
-    window.addEventListener('storage', refreshProfiles);
+    const unsubscribe = subscribeToTeacherDashboard(refreshProfiles);
     return () => {
       window.cancelAnimationFrame(frameId);
-      window.removeEventListener('storage', refreshProfiles);
+      unsubscribe();
     };
   }, [refreshProfiles]);
 
   function handleAuthorize(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     try {
-      authorizeStudentProfile(name, avatarUrl, role);
+      authorizeProfile(name, avatarUrl, role);
       setName('');
       refreshProfiles();
       setMessage(`${name.trim()} is authorized for picture login.`);
@@ -66,8 +72,7 @@ export default function StaffProfileManager({ role }: { role: StaffRole }) {
   function handleRevoke(student: AuthorizedStudent) {
     if (!window.confirm(`Remove ${student.name} from picture login?`)) return;
     try {
-      removeStudentAccount(student.id);
-      removeAuthorizedStudentProfile(student.id);
+      revokeProfile(student.id);
       refreshProfiles();
       setMessage(`${student.name}'s picture login access was removed.`);
       setIsError(false);
@@ -84,22 +89,24 @@ export default function StaffProfileManager({ role }: { role: StaffRole }) {
   const roleTitle = role === 'teacher' ? 'Teacher' : 'Administrator';
 
   return (
-    <main className="min-h-screen bg-[#f5f3fa] px-4 py-8 text-slate-800 sm:px-8">
+    <div className={embedded ? 'text-slate-800' : 'min-h-screen bg-[#f5f3fa] px-4 py-8 text-slate-800 sm:px-8'}>
       <div className="mx-auto max-w-4xl">
-        <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <p className="text-sm font-bold text-[#7155a3]">PPDK USM · Demo</p>
-            <h1 className="mt-1 text-3xl font-extrabold text-slate-900">
-              {roleTitle} workspace
-            </h1>
-          </div>
-          <Link
-            href="/"
-            className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50"
-          >
-            Log out
-          </Link>
-        </header>
+        {!embedded && (
+          <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <p className="text-sm font-bold text-[#7155a3]">PPDK USM · Demo</p>
+              <h1 className="mt-1 text-3xl font-extrabold text-slate-900">
+                {roleTitle} workspace
+              </h1>
+            </div>
+            <Link
+              href="/"
+              className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50"
+            >
+              Log out
+            </Link>
+          </header>
+        )}
 
         <div
           role="note"
@@ -273,6 +280,6 @@ export default function StaffProfileManager({ role }: { role: StaffRole }) {
           )}
         </section>
       </div>
-    </main>
+    </div>
   );
 }

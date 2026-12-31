@@ -124,6 +124,7 @@ type ActivitySource = 'module' | 'localStorage' | 'empty';
  * ============================================================================ */
 
 const STORAGE_KEYS = {
+  students: 'ppdk_students',
   activities: 'ppdk_activities',
   resultsQueue: 'ppdk_activity_results_queue',
   studentStars: 'ppdk_student_stars',
@@ -174,15 +175,19 @@ const SORTING_BUCKET_STYLES: [string, string] = [
 ];
 
 /**
- * TODO(integration): Replace MOCK_STUDENTS with active student profiles
- * from the Picture-Based Login module (or exported from `@/lib/data.ts`).
+ * Reads active student profiles from `@/lib/data` (`getStudents()`),
+ * which also overlays earned stars from `ppdk_student_stars`.
  */
-const MOCK_STUDENTS: Student[] = [
-  { id: 'stu-01', name: 'Aina', avatarUrl: '🦋', totalStars: 6 },
-  { id: 'stu-02', name: 'Adam', avatarUrl: '🦁', totalStars: 9 },
-  { id: 'stu-03', name: 'Mei', avatarUrl: '🐼', totalStars: 4 },
-  { id: 'stu-04', name: 'Raju', avatarUrl: '🐬', totalStars: 12 },
-];
+function loadStudentsFromDataLayer(): Student[] {
+  const mod = dataModule as { getStudents?: () => Student[] };
+  if (typeof mod.getStudents !== 'function') return [];
+  try {
+    const loaded = mod.getStudents();
+    return Array.isArray(loaded) ? loaded : [];
+  } catch {
+    return [];
+  }
+}
 
 /**
  * Standalone demo seed — NEVER loaded automatically.
@@ -1640,7 +1645,7 @@ const INITIAL_FEEDBACK: FeedbackState = {
 export default function StudentPage() {
   const isOnline = useOnlineStatus();
 
-  const [students, setStudents] = useState<Student[]>(MOCK_STUDENTS);
+  const [students, setStudents] = useState<Student[]>([]);
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(
     null
   );
@@ -1686,36 +1691,36 @@ export default function StudentPage() {
     setActivitySource(loaded.source);
   }, []);
 
-  // Hydrate activities, offline queue, and star totals on client mount
+  const refreshStudents = useCallback(() => {
+    const loadedStudents = loadStudentsFromDataLayer();
+    setStudents(loadedStudents);
+    setSelectedStudentId((currentId) =>
+      currentId && loadedStudents.some((s) => s.id === currentId)
+        ? currentId
+        : null
+    );
+  }, []);
+
+  // Hydrate students, activities, offline queue, and star totals on client mount
   useEffect(() => {
     const rafId = window.requestAnimationFrame(() => {
       refreshActivities();
       setLocalQueue(readLocalQueue());
-
-      const savedStars = readStudentStarTotals();
-      setStudents(
-        MOCK_STUDENTS.map((stu) => ({
-          ...stu,
-          totalStars:
-            typeof savedStars[stu.id] === 'number'
-              ? savedStars[stu.id]
-              : stu.totalStars,
-        }))
-      );
-
-      // TODO(integration): Restore active student from Picture Login session if desired.
-      // const savedId = window.localStorage.getItem(STORAGE_KEYS.selectedStudentId);
-      // if (savedId && MOCK_STUDENTS.some((s) => s.id === savedId)) {
-      //   setSelectedStudentId(savedId);
-      // }
+      refreshStudents();
     });
 
-    // Sync updates if Teacher Dashboard saves new activities in another tab
+    // Sync updates if Admin or Teacher updates records in another tab
     const handleStorageChange = (event: StorageEvent) => {
       if (event.key === STORAGE_KEYS.activities) {
         refreshActivities();
       } else if (event.key === STORAGE_KEYS.resultsQueue) {
         setLocalQueue(readLocalQueue());
+      } else if (
+        event.key === STORAGE_KEYS.students ||
+        event.key === STORAGE_KEYS.studentStars ||
+        event.key === null
+      ) {
+        refreshStudents();
       }
     };
     window.addEventListener('storage', handleStorageChange);
@@ -1725,7 +1730,7 @@ export default function StudentPage() {
       window.removeEventListener('storage', handleStorageChange);
       clearPendingTimer();
     };
-  }, [clearPendingTimer, refreshActivities]);
+  }, [clearPendingTimer, refreshActivities, refreshStudents]);
 
   const selectedStudent = useMemo(
     () => students.find((s) => s.id === selectedStudentId) ?? null,

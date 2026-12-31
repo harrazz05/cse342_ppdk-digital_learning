@@ -11,6 +11,7 @@ import {
   useSyncExternalStore,
   type FormEvent,
   type KeyboardEvent,
+  type ReactNode,
 } from 'react';
 import {
   addStudent,
@@ -32,7 +33,7 @@ import {
 } from '@/lib/data';
 
 /* ============================================================================
- * 1. LOCAL ADMIN TYPES & CONSTANTS (STRICTLY NO `any`)
+ * 1. TYPES & CONSTANTS (STRICTLY NO `any`)
  * ============================================================================ */
 
 type AdminTab = 'students' | 'staff' | 'config' | 'qa' | 'audit';
@@ -143,14 +144,170 @@ const DOMAIN_LABELS: Record<Domain, string> = {
   social: 'Social',
 };
 
-const FOCUS_RING =
-  'focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-violet-800';
+const FOCUS =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2';
+
+const INPUT_CLASS =
+  'mt-1.5 w-full rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 shadow-xs transition-colors hover:border-zinc-300 focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10';
+
+const BTN_PRIMARY = `${FOCUS} inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-md bg-zinc-900 px-3.5 text-sm font-medium text-white shadow-xs transition-colors hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50`;
+const BTN_SECONDARY = `${FOCUS} inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-zinc-200 bg-white px-3 text-sm font-medium text-zinc-900 shadow-xs transition-colors hover:bg-zinc-50 hover:border-zinc-300 disabled:cursor-not-allowed disabled:opacity-50`;
+const BTN_DANGER = `${FOCUS} inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-md bg-red-600 px-3.5 text-sm font-medium text-white shadow-xs transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50`;
+const BTN_DANGER_OUTLINE = `${FOCUS} inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-red-200 bg-white px-3 text-sm font-medium text-red-700 shadow-xs transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50`;
+const BTN_GHOST_SM = `${FOCUS} inline-flex h-7 cursor-pointer items-center justify-center gap-1 rounded-md px-2 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-900`;
 
 const MAX_AUDIT_ENTRIES = 100;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /* ============================================================================
- * 2. PURE HELPERS & VALIDATION
+ * 2. CRISP LUCIDE-STYLE ICON SET (ZERO EXTRA DEPENDENCIES)
+ * ============================================================================ */
+
+function Icon({
+  children,
+  className = 'size-4',
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <svg
+      aria-hidden="true"
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={`shrink-0 ${className}`}
+    >
+      {children}
+    </svg>
+  );
+}
+
+const Icons = {
+  ArrowLeft: () => (
+    <Icon>
+      <path d="m12 19-7-7 7-7" />
+      <path d="M19 12H5" />
+    </Icon>
+  ),
+  Users: () => (
+    <Icon>
+      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+      <circle cx="9" cy="7" r="4" />
+      <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+    </Icon>
+  ),
+  ShieldCheck: () => (
+    <Icon>
+      <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
+      <path d="m9 12 2 2 4-4" />
+    </Icon>
+  ),
+  Settings: () => (
+    <Icon>
+      <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+      <circle cx="12" cy="12" r="3" />
+    </Icon>
+  ),
+  Activity: () => (
+    <Icon>
+      <path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" />
+    </Icon>
+  ),
+  ScrollText: () => (
+    <Icon>
+      <path d="M15 12h-5" />
+      <path d="M15 8h-5" />
+      <path d="M19 17V5a2 2 0 0 0-2-2H4" />
+      <path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3" />
+    </Icon>
+  ),
+  Refresh: () => (
+    <Icon className="size-3.5">
+      <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+      <path d="M21 3v5h-5" />
+      <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+      <path d="M8 16H3v5" />
+    </Icon>
+  ),
+  Plus: () => (
+    <Icon className="size-3.5">
+      <path d="M5 12h14" />
+      <path d="M12 5v14" />
+    </Icon>
+  ),
+  Pencil: () => (
+    <Icon className="size-3.5">
+      <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
+    </Icon>
+  ),
+  Trash: () => (
+    <Icon className="size-3.5">
+      <path d="M3 6h18" />
+      <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+      <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+    </Icon>
+  ),
+  Download: () => (
+    <Icon className="size-3.5">
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <polyline points="7 10 12 15 17 10" />
+      <line x1="12" x2="12" y1="15" y2="3" />
+    </Icon>
+  ),
+  Star: () => (
+    <Icon className="size-3.5 text-amber-500">
+      <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+    </Icon>
+  ),
+  Database: () => (
+    <Icon>
+      <ellipse cx="12" cy="5" rx="9" ry="3" />
+      <path d="M3 5v14a9 3 0 0 0 18 0V5" />
+      <path d="M3 12a9 3 0 0 0 18 0" />
+    </Icon>
+  ),
+  AlertTriangle: () => (
+    <Icon>
+      <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+      <path d="M12 9v4" />
+      <path d="M12 17h.01" />
+    </Icon>
+  ),
+  Info: () => (
+    <Icon className="size-4 text-zinc-500">
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 16v-4" />
+      <path d="M12 8h.01" />
+    </Icon>
+  ),
+  CheckCircle: () => (
+    <Icon className="size-4 text-emerald-600">
+      <circle cx="12" cy="12" r="10" />
+      <path d="m9 12 2 2 4-4" />
+    </Icon>
+  ),
+  RotateCcw: () => (
+    <Icon className="size-3.5">
+      <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+      <path d="M3 3v5h5" />
+    </Icon>
+  ),
+  BookOpen: () => (
+    <Icon className="size-4 text-zinc-500">
+      <path d="M12 7v14" />
+      <path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" />
+    </Icon>
+  ),
+};
+
+/* ============================================================================
+ * 3. PURE HELPERS & VALIDATION
  * ============================================================================ */
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -218,12 +375,10 @@ function validateStudentInput(
   }
 
   if (!isValidAvatar(trimmedAvatar)) {
-    errors.avatarUrl = 'Choose a preset avatar or provide a safe https:// or / image path.';
+    errors.avatarUrl = 'Choose a preset avatar or provide a valid https:// or / image path.';
   }
 
-  if (Object.keys(errors).length > 0) {
-    return { ok: false, errors };
-  }
+  if (Object.keys(errors).length > 0) return { ok: false, errors };
   return { ok: true, data: { name: trimmedName, avatarUrl: trimmedAvatar } };
 }
 
@@ -257,9 +412,7 @@ function validateStaffInput(
     errors.assignedClass = 'Assigned class must be between 2 and 50 characters.';
   }
 
-  if (Object.keys(errors).length > 0) {
-    return { ok: false, errors };
-  }
+  if (Object.keys(errors).length > 0) return { ok: false, errors };
   return {
     ok: true,
     data: { name: trimmedName, email: trimmedEmail, role, assignedClass: trimmedClass },
@@ -278,10 +431,7 @@ function validateConfigInput(config: PlatformConfig): ParseResult<PlatformConfig
     errors.activeClass = 'Active class name must be between 2 and 50 characters.';
   }
 
-  if (Object.keys(errors).length > 0) {
-    return { ok: false, errors };
-  }
-
+  if (Object.keys(errors).length > 0) return { ok: false, errors };
   return {
     ok: true,
     data: {
@@ -322,7 +472,7 @@ function isValidAuditRow(value: unknown): value is AuditLogEntry {
 }
 
 /* ============================================================================
- * 3. SAFE LOCAL STORAGE HELPERS (ADMIN-SCOPED KEYS ONLY)
+ * 4. SAFE LOCAL STORAGE HELPERS (ADMIN-SCOPED KEYS ONLY)
  * ============================================================================ */
 
 function readAdminStaff(): StaffAccount[] {
@@ -412,7 +562,7 @@ function clearAdminKeys(): void {
 }
 
 /* ============================================================================
- * 4. ONLINE STATUS HOOK
+ * 5. ONLINE STATUS HOOK
  * ============================================================================ */
 
 function subscribeOnlineStatus(callback: () => void): () => void {
@@ -433,7 +583,7 @@ function useOnlineStatus(): boolean {
 }
 
 /* ============================================================================
- * 5. SMALL REUSABLE UI COMPONENTS
+ * 6. CLEAN OPEN-SOURCE PRIMITIVES (SHADCN / LUCIDE STYLE)
  * ============================================================================ */
 
 function AvatarPreview({ avatarUrl, name }: { avatarUrl: string; name: string }) {
@@ -444,67 +594,89 @@ function AvatarPreview({ avatarUrl, name }: { avatarUrl: string; name: string })
       <img
         src={avatarUrl}
         alt={name}
-        className="size-12 shrink-0 rounded-2xl border-2 border-violet-200 object-cover"
+        className="size-9 shrink-0 rounded-full border border-zinc-200 object-cover"
       />
     );
   }
   return (
     <span
       aria-hidden="true"
-      className="grid size-12 shrink-0 place-items-center rounded-2xl border-2 border-violet-200 bg-violet-50 text-2xl select-none"
+      className="grid size-9 shrink-0 place-items-center rounded-full border border-zinc-200 bg-zinc-100 text-lg select-none"
     >
       {avatarUrl}
     </span>
   );
 }
 
-function SummaryCard({
+function MetricCard({
   label,
   value,
-  tone,
-  sublabel,
+  hint,
+  icon,
 }: {
   label: string;
   value: number;
-  tone: 'slate' | 'emerald' | 'amber' | 'violet';
-  sublabel?: string;
+  hint: string;
+  icon: ReactNode;
 }) {
-  const styles: Record<typeof tone, string> = {
-    slate: 'border-slate-200 bg-white text-[#142f54]',
-    emerald: 'border-emerald-200 bg-emerald-50 text-emerald-950',
-    amber: 'border-amber-200 bg-amber-50 text-amber-950',
-    violet: 'border-violet-200 bg-violet-50 text-violet-950',
-  };
   return (
-    <div className={`rounded-2xl border-2 p-4 shadow-xs ${styles[tone]}`}>
-      <p className="text-xs font-bold uppercase tracking-wide opacity-80">{label}</p>
-      <p className="mt-1 text-3xl font-black">{value}</p>
-      {sublabel && <p className="mt-0.5 text-xs font-medium opacity-80">{sublabel}</p>}
+    <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-xs">
+      <div className="flex items-center justify-between text-zinc-500">
+        <p className="text-xs font-medium">{label}</p>
+        {icon}
+      </div>
+      <p className="mt-2 text-2xl font-semibold tracking-tight text-zinc-900 tabular-nums">
+        {value}
+      </p>
+      <p className="mt-0.5 text-xs text-zinc-500">{hint}</p>
     </div>
   );
 }
 
+function Badge({
+  children,
+  tone = 'neutral',
+}: {
+  children: ReactNode;
+  tone?: 'neutral' | 'success' | 'warning' | 'danger';
+}) {
+  const map: Record<typeof tone, string> = {
+    neutral: 'border-zinc-200 bg-zinc-100 text-zinc-700',
+    success: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+    warning: 'border-amber-200 bg-amber-50 text-amber-700',
+    danger: 'border-red-200 bg-red-50 text-red-700',
+  };
+  return (
+    <span
+      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium ${map[tone]}`}
+    >
+      {children}
+    </span>
+  );
+}
+
 function EmptyState({
+  icon,
   title,
   description,
   actionLabel,
   onAction,
 }: {
+  icon: ReactNode;
   title: string;
   description: string;
   actionLabel?: string;
   onAction?: () => void;
 }) {
   return (
-    <div className="rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 px-6 py-10 text-center">
-      <p className="text-lg font-extrabold text-[#142f54]">{title}</p>
-      <p className="mx-auto mt-1 max-w-md text-sm text-slate-600">{description}</p>
+    <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-zinc-300 bg-zinc-50/50 px-6 py-12 text-center">
+      <div className="grid size-10 place-items-center rounded-md border border-zinc-200 bg-white text-zinc-500 shadow-xs">
+        {icon}
+      </div>
+      <p className="mt-3 text-sm font-semibold text-zinc-900">{title}</p>
+      <p className="mt-1 max-w-sm text-xs leading-relaxed text-zinc-500">{description}</p>
       {actionLabel && onAction && (
-        <button
-          type="button"
-          onClick={onAction}
-          className={`${FOCUS_RING} mt-4 min-h-11 cursor-pointer rounded-xl bg-violet-700 px-5 text-sm font-bold text-white hover:bg-violet-800`}
-        >
+        <button type="button" onClick={onAction} className={`${BTN_SECONDARY} mt-4`}>
           {actionLabel}
         </button>
       )}
@@ -546,7 +718,7 @@ function ConfirmDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/40 p-4 backdrop-blur-[2px]"
       role="presentation"
       onClick={onCancel}
       onKeyDown={handleKeyDown}
@@ -557,28 +729,19 @@ function ConfirmDialog({
         aria-labelledby={titleId}
         aria-describedby={descId}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-3xl border-2 border-slate-200 bg-white p-6 shadow-xl"
+        className="w-full max-w-md rounded-lg border border-zinc-200 bg-white p-6 shadow-lg"
       >
-        <h2 id={titleId} className="text-xl font-extrabold text-[#142f54]">
+        <h2 id={titleId} className="text-base font-semibold text-zinc-900">
           {title}
         </h2>
-        <p id={descId} className="mt-2 text-sm leading-relaxed text-slate-700">
+        <p id={descId} className="mt-2 text-sm leading-relaxed text-zinc-600">
           {message}
         </p>
-        <div className="mt-6 flex flex-wrap justify-end gap-3">
-          <button
-            ref={cancelRef}
-            type="button"
-            onClick={onCancel}
-            className={`${FOCUS_RING} min-h-11 cursor-pointer rounded-xl border border-slate-300 bg-white px-4 text-sm font-bold text-slate-800 hover:bg-slate-100`}
-          >
+        <div className="mt-5 flex justify-end gap-2">
+          <button ref={cancelRef} type="button" onClick={onCancel} className={BTN_SECONDARY}>
             Cancel
           </button>
-          <button
-            type="button"
-            onClick={onConfirm}
-            className={`${FOCUS_RING} min-h-11 cursor-pointer rounded-xl bg-rose-700 px-5 text-sm font-bold text-white hover:bg-rose-800`}
-          >
+          <button type="button" onClick={onConfirm} className={BTN_DANGER}>
             {confirmLabel}
           </button>
         </div>
@@ -588,7 +751,7 @@ function ConfirmDialog({
 }
 
 /* ============================================================================
- * 6. ADMIN PAGE
+ * 7. ADMIN PAGE
  * ============================================================================ */
 
 export default function AdminPage() {
@@ -628,7 +791,7 @@ export default function AdminPage() {
   const [configDraft, setConfigDraft] = useState<PlatformConfig>(DEFAULT_CONFIG);
   const [configErrors, setConfigErrors] = useState<Record<string, string>>({});
 
-  // QA filter & dialog state
+  // QA filter & modal state
   const [queueFilter, setQueueFilter] = useState<QueueFilter>('ALL');
   const [modal, setModal] = useState<ModalState | null>(null);
 
@@ -667,7 +830,7 @@ export default function AdminPage() {
 
   useEffect(() => {
     const previousTitle = document.title;
-    document.title = 'Admin Panel · PPDK USM';
+    document.title = 'Admin · PPDK USM';
     const frame = window.requestAnimationFrame(() => loadAllData(false));
     const handleStorage = () => loadAllData(false);
     window.addEventListener('storage', handleStorage);
@@ -706,7 +869,7 @@ export default function AdminPage() {
   }, [results, queueFilter]);
 
   /* --------------------------------------------------------------------------
-   * Student CRUD handlers
+   * Handlers
    * -------------------------------------------------------------------------- */
 
   const resetStudentForm = () => {
@@ -721,7 +884,7 @@ export default function AdminPage() {
     setStudentName(student.name);
     setStudentAvatar(student.avatarUrl);
     setStudentErrors({});
-    setStatusMessage(`Editing profile for ${student.name}.`);
+    setStatusMessage(`Editing ${student.name}.`);
   };
 
   const handleStudentSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -748,7 +911,7 @@ export default function AdminPage() {
             'info'
           )
         );
-        setStatusMessage(`Updated profile for ${validation.data.name}.`);
+        setStatusMessage(`Saved changes for ${validation.data.name}.`);
       } else {
         const newStudent: Student = {
           id: makeId('stu'),
@@ -764,7 +927,7 @@ export default function AdminPage() {
             'success'
           )
         );
-        setStatusMessage(`Added student ${newStudent.name}.`);
+        setStatusMessage(`Added ${newStudent.name}.`);
       }
       resetStudentForm();
       loadAllData(false);
@@ -775,10 +938,6 @@ export default function AdminPage() {
       setStatusMessage(`Could not save student: ${reason}`);
     }
   };
-
-  /* --------------------------------------------------------------------------
-   * Staff account handlers (Assignment 1 System Admin requirement)
-   * -------------------------------------------------------------------------- */
 
   const resetStaffForm = () => {
     setEditingStaffId(null);
@@ -828,7 +987,7 @@ export default function AdminPage() {
             'info'
           )
         );
-        setStatusMessage(`Updated staff account for ${validation.data.name}.`);
+        setStatusMessage(`Updated ${validation.data.name}.`);
       } else {
         const created: StaffAccount = {
           id: makeId('staff'),
@@ -846,7 +1005,7 @@ export default function AdminPage() {
             'success'
           )
         );
-        setStatusMessage(`Added staff account for ${created.name}.`);
+        setStatusMessage(`Added ${created.name}.`);
       }
       resetStaffForm();
     } catch (error) {
@@ -870,19 +1029,15 @@ export default function AdminPage() {
         'info'
       )
     );
-    setStatusMessage(`${account.name} is now ${nextStatus}.`);
+    setStatusMessage(`${account.name} marked ${nextStatus}.`);
   };
-
-  /* --------------------------------------------------------------------------
-   * Platform configuration handler
-   * -------------------------------------------------------------------------- */
 
   const handleConfigSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const validation = validateConfigInput(configDraft);
     if (!validation.ok) {
       setConfigErrors(validation.errors);
-      setStatusMessage('Please fix the highlighted platform settings.');
+      setStatusMessage('Please fix the highlighted settings fields.');
       return;
     }
 
@@ -898,7 +1053,7 @@ export default function AdminPage() {
           'success'
         )
       );
-      setStatusMessage('Platform configuration saved.');
+      setStatusMessage('Settings saved.');
     } catch (error) {
       const reason = error instanceof Error ? error.message : 'Failed to save settings.';
       setConfigErrors({ form: reason });
@@ -906,13 +1061,9 @@ export default function AdminPage() {
     }
   };
 
-  /* --------------------------------------------------------------------------
-   * QA, Seed, Sync & Reset handlers
-   * -------------------------------------------------------------------------- */
-
   const handleSeedSampleResults = () => {
     if (students.length === 0 || activities.length === 0) {
-      setStatusMessage('Need at least one student and one activity before seeding test records.');
+      setStatusMessage('Need at least one student and one activity before seeding records.');
       return;
     }
     try {
@@ -939,12 +1090,12 @@ export default function AdminPage() {
       setAuditLogs(
         appendAuditLog(
           'QA_SEED_RESULTS',
-          `Seeded ${created} sample activity records as PENDING.`,
+          `Seeded ${created} sample activity record(s) as PENDING.`,
           'success'
         )
       );
       loadAllData(false);
-      setStatusMessage(`Seeded ${created} sample test ${created === 1 ? 'record' : 'records'}.`);
+      setStatusMessage(`Seeded ${created} test ${created === 1 ? 'record' : 'records'}.`);
     } catch (error) {
       const reason = error instanceof Error ? error.message : 'Failed to seed test records.';
       setAuditLogs(appendAuditLog('QA_SEED_ERROR', reason, 'error'));
@@ -957,7 +1108,7 @@ export default function AdminPage() {
       setAuditLogs(
         appendAuditLog('SYNC_BLOCKED_OFFLINE', 'Sync skipped while device is offline.', 'warning')
       );
-      setStatusMessage('Device is offline. Pending records stay safely queued on this device.');
+      setStatusMessage('Offline — pending records remain queued locally.');
       return;
     }
     try {
@@ -975,7 +1126,7 @@ export default function AdminPage() {
       setStatusMessage(
         synced > 0
           ? `Synced ${synced} ${synced === 1 ? 'record' : 'records'}.`
-          : 'All records are already synced.'
+          : 'All records are up to date.'
       );
     } catch (error) {
       const reason = error instanceof Error ? error.message : 'Sync failed.';
@@ -1003,7 +1154,7 @@ export default function AdminPage() {
     anchor.download = `ppdk-admin-audit-log-${new Date().toISOString().slice(0, 10)}.json`;
     anchor.click();
     URL.revokeObjectURL(url);
-    setStatusMessage('Audit log exported as JSON.');
+    setStatusMessage('Exported audit log JSON.');
   };
 
   const handleConfirmModal = () => {
@@ -1019,7 +1170,7 @@ export default function AdminPage() {
             'warning'
           )
         );
-        setStatusMessage(`Removed ${modal.targetName ?? 'student'}. Historical results were kept.`);
+        setStatusMessage(`Removed ${modal.targetName ?? 'student'}. History preserved.`);
         loadAllData(false);
       } else if (modal.type === 'delete-staff' && modal.targetId) {
         const updated = staff.filter((row) => row.id !== modal.targetId);
@@ -1033,7 +1184,7 @@ export default function AdminPage() {
             'warning'
           )
         );
-        setStatusMessage(`Removed staff account ${modal.targetName ?? ''}.`);
+        setStatusMessage(`Removed ${modal.targetName ?? 'staff account'}.`);
       } else if (modal.type === 'reset-all') {
         resetData();
         clearAdminKeys();
@@ -1047,7 +1198,7 @@ export default function AdminPage() {
           )
         );
         loadAllData(false);
-        setStatusMessage('All local prototype data has been reset to defaults.');
+        setStatusMessage('Local prototype data reset to defaults.');
       }
     } catch (error) {
       const reason = error instanceof Error ? error.message : 'Action failed.';
@@ -1057,937 +1208,1065 @@ export default function AdminPage() {
     }
   };
 
-  const tabs: { id: AdminTab; label: string; count?: number }[] = [
-    { id: 'students', label: 'Students', count: students.length },
-    { id: 'staff', label: 'Staff Accounts', count: staff.length },
-    { id: 'config', label: 'Class & Settings' },
-    { id: 'qa', label: 'Offline / Sync QA', count: pendingCount },
-    { id: 'audit', label: 'Audit Logs', count: auditLogs.length },
+  const navItems: { id: AdminTab; label: string; icon: ReactNode; count?: number }[] = [
+    { id: 'students', label: 'Students', icon: <Icons.Users />, count: students.length },
+    { id: 'staff', label: 'Staff Accounts', icon: <Icons.ShieldCheck />, count: staff.length },
+    { id: 'config', label: 'Settings', icon: <Icons.Settings /> },
+    { id: 'qa', label: 'Sync & QA', icon: <Icons.Activity />, count: pendingCount },
+    { id: 'audit', label: 'Audit Logs', icon: <Icons.ScrollText />, count: auditLogs.length },
   ];
 
-  const levelStyles: Record<AuditLevel, string> = {
-    info: 'bg-sky-100 text-sky-900 border-sky-200',
-    success: 'bg-emerald-100 text-emerald-900 border-emerald-200',
-    warning: 'bg-amber-100 text-amber-950 border-amber-300',
-    error: 'bg-rose-100 text-rose-900 border-rose-300',
+  const auditTone: Record<AuditLevel, 'neutral' | 'success' | 'warning' | 'danger'> = {
+    info: 'neutral',
+    success: 'success',
+    warning: 'warning',
+    error: 'danger',
+  };
+
+  const sectionMeta: Record<AdminTab, { title: string; subtitle: string }> = {
+    students: {
+      title: 'Students',
+      subtitle: 'Manage learner profiles and picture-login avatars.',
+    },
+    staff: {
+      title: 'Staff Accounts',
+      subtitle: 'Simulated teacher and admin directory (no passwords stored in browser).',
+    },
+    config: {
+      title: 'Settings',
+      subtitle: 'Classroom environment, defaults, seed helpers, and loaded modules.',
+    },
+    qa: {
+      title: 'Sync & QA',
+      subtitle: 'Inspect offline-first queue records and verify PENDING → SYNCED transitions.',
+    },
+    audit: {
+      title: 'Audit Logs',
+      subtitle: `Recent admin mutations, settings updates, and sync events (max ${MAX_AUDIT_ENTRIES}).`,
+    },
   };
 
   /* --------------------------------------------------------------------------
-   * Loading & Error Edge States
+   * Loading State
    * -------------------------------------------------------------------------- */
 
   if (isLoading) {
     return (
-      <main className="min-h-dvh bg-[#f6f9ff] px-4 py-8 text-[#142f54] sm:px-8">
-        <div className="mx-auto max-w-6xl space-y-6" aria-busy="true" aria-label="Loading admin panel">
-          <div className="h-16 animate-pulse rounded-2xl bg-slate-200" />
+      <div className="min-h-dvh bg-zinc-50 text-zinc-900">
+        <div className="h-14 border-b border-zinc-200 bg-white" />
+        <div
+          className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6"
+          aria-busy="true"
+          aria-label="Loading admin panel"
+        >
+          <div className="h-7 w-48 animate-pulse rounded bg-zinc-200" />
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             {[0, 1, 2, 3].map((idx) => (
-              <div key={idx} className="h-24 animate-pulse rounded-2xl bg-slate-200" />
+              <div key={idx} className="h-24 animate-pulse rounded-lg bg-zinc-200" />
             ))}
           </div>
-          <div className="h-80 animate-pulse rounded-3xl bg-slate-200" />
+          <div className="h-80 animate-pulse rounded-lg bg-zinc-200" />
         </div>
-      </main>
+      </div>
     );
   }
 
   return (
-    <main className="min-h-dvh bg-[#f6f9ff] px-4 py-6 font-sans text-[#142f54] sm:px-8 sm:py-8">
-      <div className="mx-auto max-w-6xl space-y-6">
-        {/* Header */}
-        <header className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border-2 border-violet-200 bg-white p-4 shadow-xs sm:p-5">
-          <div className="flex flex-wrap items-center gap-3">
+    <div className="flex min-h-dvh flex-col bg-zinc-50 font-sans text-zinc-900 antialiased">
+      {/* Sticky Minimal Topbar */}
+      <header className="sticky top-0 z-30 border-b border-zinc-200 bg-white/95 backdrop-blur-xs">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
             <Link
               href="/"
-              className={`${FOCUS_RING} inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-300 bg-slate-50 px-4 text-sm font-bold text-[#142f54] hover:bg-slate-100`}
+              className={`${FOCUS} inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm font-medium text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-900`}
             >
-              <span aria-hidden="true">←</span>
-              Home
+              <Icons.ArrowLeft />
+              <span className="hidden sm:inline">Home</span>
             </Link>
-            <div>
-              <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Admin Panel</h1>
-              <p className="text-sm text-slate-600">
-                {config.centerName} · {config.activeClass} · {config.environment}
-              </p>
+            <span aria-hidden="true" className="h-4 w-px bg-zinc-200" />
+            <div className="flex min-w-0 items-center gap-2 text-sm">
+              <span className="truncate font-semibold text-zinc-900">{config.centerName}</span>
+              <span aria-hidden="true" className="text-zinc-300">
+                /
+              </span>
+              <span className="truncate text-zinc-500">Admin</span>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2">
             <span
               role="status"
-              className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-bold ${
-                isOnline
-                  ? 'border-emerald-300 bg-emerald-100 text-emerald-900'
-                  : 'border-amber-300 bg-amber-100 text-amber-950'
-              }`}
+              className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700"
             >
-              <span aria-hidden="true" className="size-2.5 rounded-full bg-current" />
-              {isOnline ? 'Online' : 'Offline Mode'}
+              <span
+                aria-hidden="true"
+                className={`size-1.5 rounded-full ${isOnline ? 'bg-emerald-500' : 'bg-amber-500'}`}
+              />
+              {isOnline ? 'Online' : 'Offline'}
             </span>
             <button
               type="button"
               onClick={handleManualSync}
               disabled={!isOnline}
-              className={`${FOCUS_RING} min-h-11 cursor-pointer rounded-xl border border-violet-300 bg-violet-50 px-4 text-sm font-bold text-violet-950 hover:bg-violet-100 disabled:cursor-not-allowed disabled:opacity-60`}
+              className={BTN_SECONDARY}
             >
-              Sync Queue ({pendingCount})
+              <Icons.Refresh />
+              <span className="hidden sm:inline">Sync</span>
+              <span className="tabular-nums text-zinc-500">({pendingCount})</span>
             </button>
           </div>
-        </header>
+        </div>
+      </header>
 
-        {/* Prototype Security Transparency Notice */}
-        <aside
-          aria-label="Prototype scope notice"
-          className="rounded-2xl border border-violet-200 bg-violet-50/80 px-4 py-3 text-sm text-violet-950"
-        >
-          <strong>Prototype Notice:</strong> This Admin Panel runs locally with browser{' '}
-          <code className="rounded bg-white px-1 py-0.5 text-xs">localStorage</code> and simulated
-          sync. Server-side RBAC authentication, PostgreSQL RLS, and rate limiting are documented
-          production requirements and are not enforced in the browser.
+      {/* Main Shell: Sidebar (desktop) + Horizontal Tabs (mobile) */}
+      <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col lg:flex-row">
+        <aside className="border-b border-zinc-200 bg-white lg:w-60 lg:shrink-0 lg:border-r lg:border-b-0">
+          <nav
+            aria-label="Admin sections"
+            role="tablist"
+            className="flex gap-1 overflow-x-auto p-2 lg:sticky lg:top-14 lg:flex-col lg:p-3"
+          >
+            {navItems.map((item) => {
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setActiveTab(item.id)}
+                  className={`${FOCUS} flex h-9 shrink-0 cursor-pointer items-center justify-between gap-2.5 rounded-md px-3 text-sm font-medium transition-colors ${
+                    isActive
+                      ? 'bg-zinc-100 text-zinc-900'
+                      : 'text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <span className={isActive ? 'text-zinc-900' : 'text-zinc-400'}>
+                      {item.icon}
+                    </span>
+                    {item.label}
+                  </span>
+                  {typeof item.count === 'number' && (
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[11px] font-medium tabular-nums ${
+                        isActive ? 'bg-white text-zinc-700 shadow-xs' : 'text-zinc-400'
+                      }`}
+                    >
+                      {item.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="hidden border-t border-zinc-200 p-4 text-xs text-zinc-500 lg:block">
+            <p className="font-medium text-zinc-700">{config.activeClass}</p>
+            <p className="mt-0.5">{config.environment}</p>
+            <p className="mt-2 leading-relaxed text-[11px]">
+              Local prototype using <code className="rounded bg-zinc-100 px-1">localStorage</code>.
+              Server RBAC &amp; RLS apply in production.
+            </p>
+          </div>
         </aside>
 
-        {/* Storage Error Recovery Banner */}
-        {storageError && (
-          <section
-            role="alert"
-            className="rounded-2xl border-2 border-rose-300 bg-rose-50 p-4 text-rose-950"
-          >
-            <h2 className="text-base font-extrabold">Local storage data error</h2>
-            <p className="mt-1 text-sm">{storageError}</p>
-            <p className="mt-1 text-xs">
-              Existing data was preserved and not overwritten automatically. You can retry reading
-              or explicitly reset all local demo data.
-            </p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => loadAllData(true)}
-                className={`${FOCUS_RING} min-h-10 cursor-pointer rounded-xl border border-rose-300 bg-white px-4 text-sm font-bold text-rose-900 hover:bg-rose-100`}
-              >
-                Retry Read
-              </button>
-              <button
-                type="button"
-                onClick={() => setModal({ type: 'reset-all' })}
-                className={`${FOCUS_RING} min-h-10 cursor-pointer rounded-xl bg-rose-700 px-4 text-sm font-bold text-white hover:bg-rose-800`}
-              >
-                Reset Local Data
+        {/* Content Area */}
+        <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8">
+          <div className="mx-auto max-w-5xl space-y-6">
+            {/* Page Heading */}
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <h1 className="text-xl font-semibold tracking-tight text-zinc-900">
+                  {sectionMeta[activeTab].title}
+                </h1>
+                <p className="mt-1 text-sm text-zinc-500">{sectionMeta[activeTab].subtitle}</p>
+              </div>
+              <button type="button" onClick={() => loadAllData(true)} className={BTN_SECONDARY}>
+                <Icons.Refresh />
+                Refresh
               </button>
             </div>
-          </section>
-        )}
 
-        {/* Live Status Announcement */}
-        {statusMessage && (
-          <p
-            role="status"
-            aria-live="polite"
-            className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 shadow-xs"
-          >
-            {statusMessage}
-          </p>
-        )}
-
-        {/* Summary KPI Strip */}
-        <section aria-label="Platform summary" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <SummaryCard label="Students" value={students.length} tone="violet" sublabel="Profiles" />
-          <SummaryCard
-            label="Pending Sync"
-            value={pendingCount}
-            tone="amber"
-            sublabel="Queued locally"
-          />
-          <SummaryCard
-            label="Synced Results"
-            value={syncedCount}
-            tone="emerald"
-            sublabel="Simulated remote"
-          />
-          <SummaryCard
-            label="Activities"
-            value={activities.length}
-            tone="slate"
-            sublabel={`${staff.length} staff accounts`}
-          />
-        </section>
-
-        {/* Tab Navigation */}
-        <nav
-          aria-label="Admin sections"
-          className="flex gap-2 overflow-x-auto pb-1"
-          role="tablist"
-        >
-          {tabs.map((tab) => {
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                onClick={() => setActiveTab(tab.id)}
-                className={`${FOCUS_RING} min-h-11 shrink-0 cursor-pointer rounded-xl border-2 px-4 text-sm font-bold transition ${
-                  isActive
-                    ? 'border-violet-700 bg-violet-700 text-white shadow-xs'
-                    : 'border-slate-200 bg-white text-slate-800 hover:bg-violet-50'
-                }`}
+            {/* Storage Error Recovery Banner */}
+            {storageError && (
+              <section
+                role="alert"
+                className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-900"
               >
-                {tab.label}
-                {typeof tab.count === 'number' && (
-                  <span
-                    className={`ml-2 rounded-full px-2 py-0.5 text-xs ${
-                      isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
-                    }`}
-                  >
-                    {tab.count}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
-
-        {/* ==================================================================
-         * TAB 1: STUDENT PROFILES (CRUD + AVATAR PICKER)
-         * ================================================================== */}
-        {activeTab === 'students' && (
-          <section
-            aria-label="Student profiles management"
-            className="grid gap-6 lg:grid-cols-[360px_1fr]"
-          >
-            <form
-              onSubmit={handleStudentSubmit}
-              noValidate
-              className="rounded-3xl border-2 border-slate-200 bg-white p-5 shadow-xs"
-            >
-              <h2 className="text-lg font-extrabold">
-                {editingStudentId ? 'Edit Student Profile' : 'Add Student Profile'}
-              </h2>
-              <p className="mt-1 text-xs text-slate-600">
-                New students receive a fresh unique ID so historical scores never collide.
-              </p>
-
-              <div className="mt-4 space-y-4">
-                <div>
-                  <label htmlFor="student-name" className="block text-sm font-bold text-slate-800">
-                    Student Name
-                  </label>
-                  <input
-                    id="student-name"
-                    type="text"
-                    value={studentName}
-                    onChange={(e) => {
-                      setStudentName(e.target.value);
-                      setStudentErrors((prev) => ({ ...prev, name: '' }));
-                    }}
-                    placeholder="e.g. Aina"
-                    aria-invalid={Boolean(studentErrors.name)}
-                    aria-describedby={studentErrors.name ? 'student-name-error' : undefined}
-                    className={`${FOCUS_RING} mt-1 w-full rounded-xl border-2 border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#142f54]`}
-                  />
-                  {studentErrors.name && (
-                    <p id="student-name-error" className="mt-1 text-xs font-semibold text-rose-700">
-                      {studentErrors.name}
-                    </p>
-                  )}
-                </div>
-
-                <fieldset>
-                  <legend className="text-sm font-bold text-slate-800">Choose Avatar</legend>
-                  <div className="mt-2 grid grid-cols-6 gap-2">
-                    {AVATAR_OPTIONS.map((emoji) => {
-                      const selected = studentAvatar === emoji;
-                      return (
-                        <button
-                          key={emoji}
-                          type="button"
-                          onClick={() => {
-                            setStudentAvatar(emoji);
-                            setStudentErrors((prev) => ({ ...prev, avatarUrl: '' }));
-                          }}
-                          aria-pressed={selected}
-                          aria-label={`Select avatar ${emoji}`}
-                          className={`${FOCUS_RING} grid h-11 cursor-pointer place-items-center rounded-xl border-2 text-xl transition ${
-                            selected
-                              ? 'border-violet-700 bg-violet-100 scale-105'
-                              : 'border-slate-200 bg-slate-50 hover:bg-violet-50'
-                          }`}
-                        >
-                          {emoji}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {studentErrors.avatarUrl && (
-                    <p className="mt-1 text-xs font-semibold text-rose-700">
-                      {studentErrors.avatarUrl}
-                    </p>
-                  )}
-                </fieldset>
-
-                {studentErrors.form && (
-                  <p className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">
-                    {studentErrors.form}
-                  </p>
-                )}
-
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <button
-                    type="submit"
-                    className={`${FOCUS_RING} min-h-11 flex-1 cursor-pointer rounded-xl bg-violet-700 px-4 text-sm font-bold text-white hover:bg-violet-800`}
-                  >
-                    {editingStudentId ? 'Save Changes' : 'Add Student'}
-                  </button>
-                  {editingStudentId && (
-                    <button
-                      type="button"
-                      onClick={resetStudentForm}
-                      className={`${FOCUS_RING} min-h-11 cursor-pointer rounded-xl border border-slate-300 bg-white px-4 text-sm font-bold text-slate-700 hover:bg-slate-100`}
-                    >
-                      Cancel
-                    </button>
-                  )}
-                </div>
-              </div>
-            </form>
-
-            <div className="rounded-3xl border-2 border-slate-200 bg-white p-5 shadow-xs">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-lg font-extrabold">Registered Students ({students.length})</h2>
-                <button
-                  type="button"
-                  onClick={() => loadAllData(true)}
-                  className={`${FOCUS_RING} min-h-10 cursor-pointer rounded-xl border border-slate-300 bg-slate-50 px-3 text-xs font-bold text-slate-700 hover:bg-slate-100`}
-                >
-                  Refresh
-                </button>
-              </div>
-
-              {students.length === 0 ? (
-                <EmptyState
-                  title="No student profiles yet"
-                  description="Add a learner using the form, or reset local data to restore the default demo roster."
-                  actionLabel="Restore Demo Data"
-                  onAction={() => setModal({ type: 'reset-all' })}
-                />
-              ) : (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {students.map((student) => {
-                    const attempts = attemptCountByStudent.get(student.id) ?? 0;
-                    return (
-                      <article
-                        key={student.id}
-                        className="flex flex-col justify-between gap-3 rounded-2xl border-2 border-slate-200 bg-slate-50/70 p-4"
-                      >
-                        <div className="flex items-center gap-3">
-                          <AvatarPreview avatarUrl={student.avatarUrl} name={student.name} />
-                          <div className="min-w-0">
-                            <h3 className="truncate text-base font-extrabold text-[#142f54]">
-                              {student.name}
-                            </h3>
-                            <p className="text-xs font-mono text-slate-600">{student.id}</p>
-                            <p className="mt-1 text-xs font-bold text-amber-800">
-                              ⭐ {student.totalStars} stars · {attempts}{' '}
-                              {attempts === 1 ? 'record' : 'records'}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="flex gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleEditStudent(student)}
-                            className={`${FOCUS_RING} min-h-10 flex-1 cursor-pointer rounded-xl border border-violet-300 bg-white px-3 text-xs font-bold text-violet-900 hover:bg-violet-50`}
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setModal({
-                                type: 'delete-student',
-                                targetId: student.id,
-                                targetName: student.name,
-                              })
-                            }
-                            className={`${FOCUS_RING} min-h-10 flex-1 cursor-pointer rounded-xl border border-rose-300 bg-white px-3 text-xs font-bold text-rose-800 hover:bg-rose-50`}
-                          >
-                            Remove
-                          </button>
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </section>
-        )}
-
-        {/* ==================================================================
-         * TAB 2: STAFF ACCOUNTS (ASSIGNMENT 1 SYSTEM ADMIN)
-         * ================================================================== */}
-        {activeTab === 'staff' && (
-          <section
-            aria-label="Staff accounts management"
-            className="grid gap-6 lg:grid-cols-[360px_1fr]"
-          >
-            <form
-              onSubmit={handleStaffSubmit}
-              noValidate
-              className="rounded-3xl border-2 border-slate-200 bg-white p-5 shadow-xs"
-            >
-              <h2 className="text-lg font-extrabold">
-                {editingStaffId ? 'Edit Staff Account' : 'Add Staff Account'}
-              </h2>
-              <p className="mt-1 text-xs text-slate-600">
-                Simulated directory for teachers and admins (no passwords stored in localStorage).
-              </p>
-
-              <div className="mt-4 space-y-4">
-                <div>
-                  <label htmlFor="staff-name" className="block text-sm font-bold text-slate-800">
-                    Full Name
-                  </label>
-                  <input
-                    id="staff-name"
-                    type="text"
-                    value={staffName}
-                    onChange={(e) => {
-                      setStaffName(e.target.value);
-                      setStaffErrors((prev) => ({ ...prev, name: '' }));
-                    }}
-                    placeholder="e.g. Cikgu Farah"
-                    aria-invalid={Boolean(staffErrors.name)}
-                    className={`${FOCUS_RING} mt-1 w-full rounded-xl border-2 border-slate-300 bg-white px-3.5 py-2.5 text-sm`}
-                  />
-                  {staffErrors.name && (
-                    <p className="mt-1 text-xs font-semibold text-rose-700">{staffErrors.name}</p>
-                  )}
-                </div>
-
-                <div>
-                  <label htmlFor="staff-email" className="block text-sm font-bold text-slate-800">
-                    Email
-                  </label>
-                  <input
-                    id="staff-email"
-                    type="email"
-                    value={staffEmail}
-                    onChange={(e) => {
-                      setStaffEmail(e.target.value);
-                      setStaffErrors((prev) => ({ ...prev, email: '' }));
-                    }}
-                    placeholder="name@ppdk.usm.my"
-                    aria-invalid={Boolean(staffErrors.email)}
-                    className={`${FOCUS_RING} mt-1 w-full rounded-xl border-2 border-slate-300 bg-white px-3.5 py-2.5 text-sm`}
-                  />
-                  {staffErrors.email && (
-                    <p className="mt-1 text-xs font-semibold text-rose-700">{staffErrors.email}</p>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
+                <div className="flex gap-2.5">
+                  <Icons.AlertTriangle />
                   <div>
-                    <label htmlFor="staff-role" className="block text-sm font-bold text-slate-800">
-                      Role
-                    </label>
-                    <select
-                      id="staff-role"
-                      value={staffRole}
-                      onChange={(e) => setStaffRole(e.target.value as StaffRole)}
-                      className={`${FOCUS_RING} mt-1 w-full rounded-xl border-2 border-slate-300 bg-white px-3 py-2.5 text-sm`}
-                    >
-                      <option value="teacher">Teacher</option>
-                      <option value="admin">Admin</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label htmlFor="staff-class" className="block text-sm font-bold text-slate-800">
-                      Class
-                    </label>
-                    <input
-                      id="staff-class"
-                      type="text"
-                      value={staffClass}
-                      onChange={(e) => {
-                        setStaffClass(e.target.value);
-                        setStaffErrors((prev) => ({ ...prev, assignedClass: '' }));
-                      }}
-                      className={`${FOCUS_RING} mt-1 w-full rounded-xl border-2 border-slate-300 bg-white px-3 py-2.5 text-sm`}
-                    />
+                    <p className="font-semibold">Local storage error</p>
+                    <p className="mt-0.5 text-xs text-red-800">
+                      {storageError} Existing records were preserved and not overwritten.
+                    </p>
                   </div>
                 </div>
-                {staffErrors.assignedClass && (
-                  <p className="text-xs font-semibold text-rose-700">{staffErrors.assignedClass}</p>
-                )}
-
-                {staffErrors.form && (
-                  <p className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">
-                    {staffErrors.form}
-                  </p>
-                )}
-
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="submit"
-                    className={`${FOCUS_RING} min-h-11 flex-1 cursor-pointer rounded-xl bg-violet-700 px-4 text-sm font-bold text-white hover:bg-violet-800`}
-                  >
-                    {editingStaffId ? 'Save Changes' : 'Add Staff'}
-                  </button>
-                  {editingStaffId && (
-                    <button
-                      type="button"
-                      onClick={resetStaffForm}
-                      className={`${FOCUS_RING} min-h-11 cursor-pointer rounded-xl border border-slate-300 bg-white px-4 text-sm font-bold text-slate-700 hover:bg-slate-100`}
-                    >
-                      Cancel
-                    </button>
-                  )}
-                </div>
-              </div>
-            </form>
-
-            <div className="rounded-3xl border-2 border-slate-200 bg-white p-5 shadow-xs">
-              <h2 className="mb-4 text-lg font-extrabold">Staff Directory ({staff.length})</h2>
-              {staff.length === 0 ? (
-                <EmptyState
-                  title="No staff accounts listed"
-                  description="Create a teacher or administrator profile using the form."
-                />
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[540px] border-collapse text-left text-sm">
-                    <thead>
-                      <tr className="border-b-2 border-slate-200 text-xs uppercase tracking-wide text-slate-600">
-                        <th className="py-2 pr-3">Name</th>
-                        <th className="py-2 pr-3">Role</th>
-                        <th className="py-2 pr-3">Class</th>
-                        <th className="py-2 pr-3">Status</th>
-                        <th className="py-2 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200">
-                      {staff.map((account) => (
-                        <tr key={account.id}>
-                          <td className="py-3 pr-3">
-                            <p className="font-bold text-[#142f54]">{account.name}</p>
-                            <p className="text-xs text-slate-600">{account.email}</p>
-                          </td>
-                          <td className="py-3 pr-3">
-                            <span className="rounded-full bg-violet-100 px-2.5 py-0.5 text-xs font-bold capitalize text-violet-900">
-                              {account.role}
-                            </span>
-                          </td>
-                          <td className="py-3 pr-3 text-slate-700">{account.assignedClass}</td>
-                          <td className="py-3 pr-3">
-                            <span
-                              className={`rounded-full px-2.5 py-0.5 text-xs font-bold capitalize ${
-                                account.status === 'active'
-                                  ? 'bg-emerald-100 text-emerald-900'
-                                  : 'bg-slate-200 text-slate-700'
-                              }`}
-                            >
-                              {account.status}
-                            </span>
-                          </td>
-                          <td className="py-3 text-right">
-                            <div className="inline-flex gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => handleEditStaff(account)}
-                                className={`${FOCUS_RING} cursor-pointer rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold hover:bg-slate-100`}
-                              >
-                                Edit
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleToggleStaffStatus(account)}
-                                className={`${FOCUS_RING} cursor-pointer rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold hover:bg-slate-100`}
-                              >
-                                {account.status === 'active' ? 'Deactivate' : 'Activate'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setModal({
-                                    type: 'delete-staff',
-                                    targetId: account.id,
-                                    targetName: account.name,
-                                  })
-                                }
-                                className={`${FOCUS_RING} cursor-pointer rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-xs font-bold text-rose-800 hover:bg-rose-50`}
-                              >
-                                Remove
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          </section>
-        )}
-
-        {/* ==================================================================
-         * TAB 3: CLASS, ENVIRONMENT & PLATFORM CONFIG
-         * ================================================================== */}
-        {activeTab === 'config' && (
-          <section
-            aria-label="Class and platform configuration"
-            className="grid gap-6 lg:grid-cols-2"
-          >
-            <form
-              onSubmit={handleConfigSubmit}
-              noValidate
-              className="rounded-3xl border-2 border-slate-200 bg-white p-5 shadow-xs"
-            >
-              <h2 className="text-lg font-extrabold">Classes &amp; Environment</h2>
-              <p className="mt-1 text-xs text-slate-600">
-                Configures the classroom context stored on this device.
-              </p>
-
-              <div className="mt-4 space-y-4">
-                <div>
-                  <label htmlFor="center-name" className="block text-sm font-bold text-slate-800">
-                    Center Name
-                  </label>
-                  <input
-                    id="center-name"
-                    type="text"
-                    value={configDraft.centerName}
-                    onChange={(e) => {
-                      setConfigDraft((prev) => ({ ...prev, centerName: e.target.value }));
-                      setConfigErrors((prev) => ({ ...prev, centerName: '' }));
-                    }}
-                    className={`${FOCUS_RING} mt-1 w-full rounded-xl border-2 border-slate-300 bg-white px-3.5 py-2.5 text-sm`}
-                  />
-                  {configErrors.centerName && (
-                    <p className="mt-1 text-xs font-semibold text-rose-700">
-                      {configErrors.centerName}
-                    </p>
-                  )}
-                </div>
-
-                <div>
-                  <label htmlFor="active-class" className="block text-sm font-bold text-slate-800">
-                    Active Class Group
-                  </label>
-                  <input
-                    id="active-class"
-                    type="text"
-                    value={configDraft.activeClass}
-                    onChange={(e) => {
-                      setConfigDraft((prev) => ({ ...prev, activeClass: e.target.value }));
-                      setConfigErrors((prev) => ({ ...prev, activeClass: '' }));
-                    }}
-                    className={`${FOCUS_RING} mt-1 w-full rounded-xl border-2 border-slate-300 bg-white px-3.5 py-2.5 text-sm`}
-                  />
-                  {configErrors.activeClass && (
-                    <p className="mt-1 text-xs font-semibold text-rose-700">
-                      {configErrors.activeClass}
-                    </p>
-                  )}
-                </div>
-
-                <div>
-                  <label htmlFor="env-mode" className="block text-sm font-bold text-slate-800">
-                    Environment Mode
-                  </label>
-                  <select
-                    id="env-mode"
-                    value={configDraft.environment}
-                    onChange={(e) =>
-                      setConfigDraft((prev) => ({
-                        ...prev,
-                        environment: e.target.value as PlatformConfig['environment'],
-                      }))
-                    }
-                    className={`${FOCUS_RING} mt-1 w-full rounded-xl border-2 border-slate-300 bg-white px-3 py-2.5 text-sm`}
-                  >
-                    <option value="Classroom Prototype">Classroom Prototype</option>
-                    <option value="QA Sandbox">QA Sandbox</option>
-                  </select>
-                </div>
-
-                <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm font-semibold">
-                  <input
-                    type="checkbox"
-                    checked={configDraft.defaultSoundEnabled}
-                    onChange={(e) =>
-                      setConfigDraft((prev) => ({
-                        ...prev,
-                        defaultSoundEnabled: e.target.checked,
-                      }))
-                    }
-                    className="size-4 accent-violet-700"
-                  />
-                  Enable audio cues by default for new sessions
-                </label>
-
-                <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm font-semibold">
-                  <input
-                    type="checkbox"
-                    checked={configDraft.autoSyncOnReconnect}
-                    onChange={(e) =>
-                      setConfigDraft((prev) => ({
-                        ...prev,
-                        autoSyncOnReconnect: e.target.checked,
-                      }))
-                    }
-                    className="size-4 accent-violet-700"
-                  />
-                  Auto-sync queued results when Wi-Fi reconnects
-                </label>
-
-                <button
-                  type="submit"
-                  className={`${FOCUS_RING} min-h-11 w-full cursor-pointer rounded-xl bg-violet-700 px-5 text-sm font-bold text-white hover:bg-violet-800`}
-                >
-                  Save Settings
-                </button>
-              </div>
-            </form>
-
-            <div className="space-y-6">
-              <div className="rounded-3xl border-2 border-slate-200 bg-white p-5 shadow-xs">
-                <h2 className="text-lg font-extrabold">Seed &amp; Reset Controls</h2>
-                <p className="mt-1 text-sm text-slate-600">
-                  Quick helpers for Assignment 2 QA demonstrations. Resetting clears all local
-                  records after confirmation.
-                </p>
-                <div className="mt-4 flex flex-wrap gap-3">
-                  <button
-                    type="button"
-                    onClick={handleSeedSampleResults}
-                    className={`${FOCUS_RING} min-h-11 cursor-pointer rounded-xl border-2 border-emerald-600 bg-emerald-50 px-4 text-sm font-bold text-emerald-950 hover:bg-emerald-100`}
-                  >
-                    Seed 3 Test Records (PENDING)
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => loadAllData(true)} className={BTN_SECONDARY}>
+                    Retry
                   </button>
                   <button
                     type="button"
                     onClick={() => setModal({ type: 'reset-all' })}
-                    className={`${FOCUS_RING} min-h-11 cursor-pointer rounded-xl border-2 border-rose-600 bg-rose-50 px-4 text-sm font-bold text-rose-950 hover:bg-rose-100`}
+                    className={BTN_DANGER}
                   >
-                    Reset All Local Data
+                    Reset Data
                   </button>
                 </div>
-              </div>
+              </section>
+            )}
 
-              <div className="rounded-3xl border-2 border-slate-200 bg-white p-5 shadow-xs">
-                <h2 className="text-lg font-extrabold">
-                  Loaded Learning Modules ({activities.length})
-                </h2>
-                <p className="mt-1 text-xs text-slate-600">
-                  Read-only view from <code className="rounded bg-slate-100 px-1">@/lib/data</code>.
-                </p>
-                {activities.length === 0 ? (
-                  <p className="mt-3 text-sm text-slate-600">No activities available.</p>
-                ) : (
-                  <ul className="mt-3 space-y-2">
-                    {activities.map((activity) => (
-                      <li
-                        key={activity.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
+            {/* Inline Status Feedback */}
+            {statusMessage && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex items-center gap-2 rounded-md border border-zinc-200 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 shadow-xs"
+              >
+                <Icons.CheckCircle />
+                <span>{statusMessage}</span>
+              </div>
+            )}
+
+            {/* Compact KPI Row */}
+            <section aria-label="Platform metrics" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <MetricCard
+                label="Students"
+                value={students.length}
+                hint="Active profiles"
+                icon={<Icons.Users />}
+              />
+              <MetricCard
+                label="Pending Sync"
+                value={pendingCount}
+                hint="Queued locally"
+                icon={<Icons.Database />}
+              />
+              <MetricCard
+                label="Synced Results"
+                value={syncedCount}
+                hint="Simulated remote"
+                icon={<Icons.Activity />}
+              />
+              <MetricCard
+                label="Activities"
+                value={activities.length}
+                hint={`${staff.length} staff accounts`}
+                icon={<Icons.BookOpen />}
+              />
+            </section>
+
+            {/* Mobile Prototype Note */}
+            <div className="flex items-start gap-2 rounded-md border border-zinc-200 bg-white px-3.5 py-2.5 text-xs text-zinc-500 lg:hidden">
+              <Icons.Info />
+              <p>
+                Prototype mode: persisted in <code className="rounded bg-zinc-100 px-1">localStorage</code>.
+                Server-side RBAC, RLS, and rate limiting apply in production.
+              </p>
+            </div>
+
+            {/* ==============================================================
+             * TAB 1: STUDENTS
+             * ============================================================== */}
+            {activeTab === 'students' && (
+              <section
+                aria-label="Student profiles management"
+                className="grid gap-6 xl:grid-cols-[320px_1fr]"
+              >
+                <form
+                  onSubmit={handleStudentSubmit}
+                  noValidate
+                  className="h-fit rounded-lg border border-zinc-200 bg-white p-5 shadow-xs"
+                >
+                  <h2 className="text-sm font-semibold text-zinc-900">
+                    {editingStudentId ? 'Edit profile' : 'New student'}
+                  </h2>
+                  <p className="mt-1 text-xs text-zinc-500">
+                    Fresh IDs prevent collisions with historical results.
+                  </p>
+
+                  <div className="mt-4 space-y-4">
+                    <div>
+                      <label
+                        htmlFor="student-name"
+                        className="block text-xs font-medium text-zinc-700"
                       >
-                        <span className="font-bold text-[#142f54]">{activity.title}</span>
-                        <span className="flex gap-1.5 text-xs font-bold">
-                          <span className="rounded-full bg-sky-100 px-2 py-0.5 text-sky-900">
-                            {DOMAIN_LABELS[activity.domain]}
+                        Display name
+                      </label>
+                      <input
+                        id="student-name"
+                        type="text"
+                        value={studentName}
+                        onChange={(e) => {
+                          setStudentName(e.target.value);
+                          setStudentErrors((prev) => ({ ...prev, name: '' }));
+                        }}
+                        placeholder="e.g. Aina"
+                        aria-invalid={Boolean(studentErrors.name)}
+                        aria-describedby={studentErrors.name ? 'student-name-error' : undefined}
+                        className={INPUT_CLASS}
+                      />
+                      {studentErrors.name && (
+                        <p id="student-name-error" className="mt-1 text-xs text-red-600">
+                          {studentErrors.name}
+                        </p>
+                      )}
+                    </div>
+
+                    <fieldset>
+                      <legend className="text-xs font-medium text-zinc-700">Avatar</legend>
+                      <div className="mt-2 grid grid-cols-6 gap-1.5">
+                        {AVATAR_OPTIONS.map((emoji) => {
+                          const selected = studentAvatar === emoji;
+                          return (
+                            <button
+                              key={emoji}
+                              type="button"
+                              onClick={() => {
+                                setStudentAvatar(emoji);
+                                setStudentErrors((prev) => ({ ...prev, avatarUrl: '' }));
+                              }}
+                              aria-pressed={selected}
+                              aria-label={`Select avatar ${emoji}`}
+                              className={`${FOCUS} grid h-9 cursor-pointer place-items-center rounded-md border text-lg transition-colors ${
+                                selected
+                                  ? 'border-zinc-900 bg-zinc-100'
+                                  : 'border-zinc-200 bg-white hover:bg-zinc-50'
+                              }`}
+                            >
+                              {emoji}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {studentErrors.avatarUrl && (
+                        <p className="mt-1 text-xs text-red-600">{studentErrors.avatarUrl}</p>
+                      )}
+                    </fieldset>
+
+                    {studentErrors.form && (
+                      <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                        {studentErrors.form}
+                      </p>
+                    )}
+
+                    <div className="flex gap-2 pt-1">
+                      <button type="submit" className={`${BTN_PRIMARY} flex-1`}>
+                        {editingStudentId ? (
+                          'Save changes'
+                        ) : (
+                          <>
+                            <Icons.Plus />
+                            Add student
+                          </>
+                        )}
+                      </button>
+                      {editingStudentId && (
+                        <button type="button" onClick={resetStudentForm} className={BTN_SECONDARY}>
+                          Cancel
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </form>
+
+                <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-xs">
+                  <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-3">
+                    <h2 className="text-sm font-semibold text-zinc-900">
+                      Roster{' '}
+                      <span className="ml-1 font-normal text-zinc-500 tabular-nums">
+                        ({students.length})
+                      </span>
+                    </h2>
+                  </div>
+
+                  {students.length === 0 ? (
+                    <div className="p-4">
+                      <EmptyState
+                        icon={<Icons.Users />}
+                        title="No students registered"
+                        description="Add a student profile using the form or restore default demo records."
+                        actionLabel="Restore demo data"
+                        onAction={() => setModal({ type: 'reset-all' })}
+                      />
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full min-w-[480px] border-collapse text-left text-sm">
+                        <thead>
+                          <tr className="border-b border-zinc-200 bg-zinc-50/80 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                            <th className="px-4 py-2.5">Student</th>
+                            <th className="px-4 py-2.5">ID</th>
+                            <th className="px-4 py-2.5">Stars</th>
+                            <th className="px-4 py-2.5">Records</th>
+                            <th className="px-4 py-2.5 text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-zinc-200">
+                          {students.map((student) => {
+                            const attempts = attemptCountByStudent.get(student.id) ?? 0;
+                            return (
+                              <tr
+                                key={student.id}
+                                className="transition-colors hover:bg-zinc-50/70"
+                              >
+                                <td className="px-4 py-3">
+                                  <div className="flex items-center gap-3">
+                                    <AvatarPreview
+                                      avatarUrl={student.avatarUrl}
+                                      name={student.name}
+                                    />
+                                    <span className="font-medium text-zinc-900">
+                                      {student.name}
+                                    </span>
+                                  </div>
+                                </td>
+                                <td className="px-4 py-3 font-mono text-xs text-zinc-500">
+                                  {student.id}
+                                </td>
+                                <td className="px-4 py-3">
+                                  <span className="inline-flex items-center gap-1 text-sm font-medium text-zinc-700 tabular-nums">
+                                    <Icons.Star />
+                                    {student.totalStars}
+                                  </span>
+                                </td>
+                                <td className="px-4 py-3 text-sm text-zinc-600 tabular-nums">
+                                  {attempts}
+                                </td>
+                                <td className="px-4 py-3 text-right">
+                                  <div className="inline-flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleEditStudent(student)}
+                                      className={BTN_GHOST_SM}
+                                      aria-label={`Edit ${student.name}`}
+                                    >
+                                      <Icons.Pencil />
+                                      Edit
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setModal({
+                                          type: 'delete-student',
+                                          targetId: student.id,
+                                          targetName: student.name,
+                                        })
+                                      }
+                                      className={`${BTN_GHOST_SM} hover:bg-red-50 hover:text-red-700`}
+                                      aria-label={`Remove ${student.name}`}
+                                    >
+                                      <Icons.Trash />
+                                      Remove
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </section>
+            )}
+
+            {/* ==============================================================
+             * TAB 2: STAFF ACCOUNTS
+             * ============================================================== */}
+            {activeTab === 'staff' && (
+              <section
+                aria-label="Staff accounts management"
+                className="grid gap-6 xl:grid-cols-[320px_1fr]"
+              >
+                <form
+                  onSubmit={handleStaffSubmit}
+                  noValidate
+                  className="h-fit rounded-lg border border-zinc-200 bg-white p-5 shadow-xs"
+                >
+                  <h2 className="text-sm font-semibold text-zinc-900">
+                    {editingStaffId ? 'Edit staff member' : 'New staff account'}
+                  </h2>
+                  <p className="mt-1 text-xs text-zinc-500">
+                    Directory only — authentication credentials stay server-side in production.
+                  </p>
+
+                  <div className="mt-4 space-y-4">
+                    <div>
+                      <label htmlFor="staff-name" className="block text-xs font-medium text-zinc-700">
+                        Full name
+                      </label>
+                      <input
+                        id="staff-name"
+                        type="text"
+                        value={staffName}
+                        onChange={(e) => {
+                          setStaffName(e.target.value);
+                          setStaffErrors((prev) => ({ ...prev, name: '' }));
+                        }}
+                        placeholder="e.g. Cikgu Farah"
+                        aria-invalid={Boolean(staffErrors.name)}
+                        className={INPUT_CLASS}
+                      />
+                      {staffErrors.name && (
+                        <p className="mt-1 text-xs text-red-600">{staffErrors.name}</p>
+                      )}
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="staff-email"
+                        className="block text-xs font-medium text-zinc-700"
+                      >
+                        Email
+                      </label>
+                      <input
+                        id="staff-email"
+                        type="email"
+                        value={staffEmail}
+                        onChange={(e) => {
+                          setStaffEmail(e.target.value);
+                          setStaffErrors((prev) => ({ ...prev, email: '' }));
+                        }}
+                        placeholder="name@ppdk.usm.my"
+                        aria-invalid={Boolean(staffErrors.email)}
+                        className={INPUT_CLASS}
+                      />
+                      {staffErrors.email && (
+                        <p className="mt-1 text-xs text-red-600">{staffErrors.email}</p>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label
+                          htmlFor="staff-role"
+                          className="block text-xs font-medium text-zinc-700"
+                        >
+                          Role
+                        </label>
+                        <select
+                          id="staff-role"
+                          value={staffRole}
+                          onChange={(e) => setStaffRole(e.target.value as StaffRole)}
+                          className={INPUT_CLASS}
+                        >
+                          <option value="teacher">Teacher</option>
+                          <option value="admin">Admin</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="staff-class"
+                          className="block text-xs font-medium text-zinc-700"
+                        >
+                          Class
+                        </label>
+                        <input
+                          id="staff-class"
+                          type="text"
+                          value={staffClass}
+                          onChange={(e) => {
+                            setStaffClass(e.target.value);
+                            setStaffErrors((prev) => ({ ...prev, assignedClass: '' }));
+                          }}
+                          className={INPUT_CLASS}
+                        />
+                      </div>
+                    </div>
+                    {staffErrors.assignedClass && (
+                      <p className="text-xs text-red-600">{staffErrors.assignedClass}</p>
+                    )}
+                    {staffErrors.form && (
+                      <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                        {staffErrors.form}
+                      </p>
+                    )}
+
+                    <div className="flex gap-2 pt-1">
+                      <button type="submit" className={`${BTN_PRIMARY} flex-1`}>
+                        {editingStaffId ? 'Save changes' : 'Add staff'}
+                      </button>
+                      {editingStaffId && (
+                        <button type="button" onClick={resetStaffForm} className={BTN_SECONDARY}>
+                          Cancel
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </form>
+
+                <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-xs">
+                  <div className="border-b border-zinc-200 px-4 py-3">
+                    <h2 className="text-sm font-semibold text-zinc-900">
+                      Directory{' '}
+                      <span className="ml-1 font-normal text-zinc-500 tabular-nums">
+                        ({staff.length})
+                      </span>
+                    </h2>
+                  </div>
+
+                  {staff.length === 0 ? (
+                    <div className="p-4">
+                      <EmptyState
+                        icon={<Icons.ShieldCheck />}
+                        title="No staff accounts"
+                        description="Create a teacher or administrator entry using the form."
+                      />
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full min-w-[540px] border-collapse text-left text-sm">
+                        <thead>
+                          <tr className="border-b border-zinc-200 bg-zinc-50/80 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                            <th className="px-4 py-2.5">Member</th>
+                            <th className="px-4 py-2.5">Role</th>
+                            <th className="px-4 py-2.5">Class</th>
+                            <th className="px-4 py-2.5">Status</th>
+                            <th className="px-4 py-2.5 text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-zinc-200">
+                          {staff.map((account) => (
+                            <tr
+                              key={account.id}
+                              className="transition-colors hover:bg-zinc-50/70"
+                            >
+                              <td className="px-4 py-3">
+                                <p className="font-medium text-zinc-900">{account.name}</p>
+                                <p className="text-xs text-zinc-500">{account.email}</p>
+                              </td>
+                              <td className="px-4 py-3">
+                                <Badge>
+                                  <span className="capitalize">{account.role}</span>
+                                </Badge>
+                              </td>
+                              <td className="px-4 py-3 text-zinc-600">{account.assignedClass}</td>
+                              <td className="px-4 py-3">
+                                <Badge tone={account.status === 'active' ? 'success' : 'neutral'}>
+                                  <span className="capitalize">{account.status}</span>
+                                </Badge>
+                              </td>
+                              <td className="px-4 py-3 text-right">
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleEditStaff(account)}
+                                    className={BTN_GHOST_SM}
+                                  >
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleStaffStatus(account)}
+                                    className={BTN_GHOST_SM}
+                                  >
+                                    {account.status === 'active' ? 'Disable' : 'Enable'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setModal({
+                                        type: 'delete-staff',
+                                        targetId: account.id,
+                                        targetName: account.name,
+                                      })
+                                    }
+                                    className={`${BTN_GHOST_SM} hover:bg-red-50 hover:text-red-700`}
+                                  >
+                                    Remove
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </section>
+            )}
+
+            {/* ==============================================================
+             * TAB 3: SETTINGS
+             * ============================================================== */}
+            {activeTab === 'config' && (
+              <section
+                aria-label="Class and platform configuration"
+                className="grid gap-6 lg:grid-cols-2"
+              >
+                <form
+                  onSubmit={handleConfigSubmit}
+                  noValidate
+                  className="rounded-lg border border-zinc-200 bg-white p-5 shadow-xs"
+                >
+                  <h2 className="text-sm font-semibold text-zinc-900">Environment &amp; class</h2>
+                  <p className="mt-1 text-xs text-zinc-500">
+                    Defaults applied to this browser instance.
+                  </p>
+
+                  <div className="mt-4 space-y-4">
+                    <div>
+                      <label
+                        htmlFor="center-name"
+                        className="block text-xs font-medium text-zinc-700"
+                      >
+                        Center name
+                      </label>
+                      <input
+                        id="center-name"
+                        type="text"
+                        value={configDraft.centerName}
+                        onChange={(e) => {
+                          setConfigDraft((prev) => ({ ...prev, centerName: e.target.value }));
+                          setConfigErrors((prev) => ({ ...prev, centerName: '' }));
+                        }}
+                        className={INPUT_CLASS}
+                      />
+                      {configErrors.centerName && (
+                        <p className="mt-1 text-xs text-red-600">{configErrors.centerName}</p>
+                      )}
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="active-class"
+                        className="block text-xs font-medium text-zinc-700"
+                      >
+                        Active class group
+                      </label>
+                      <input
+                        id="active-class"
+                        type="text"
+                        value={configDraft.activeClass}
+                        onChange={(e) => {
+                          setConfigDraft((prev) => ({ ...prev, activeClass: e.target.value }));
+                          setConfigErrors((prev) => ({ ...prev, activeClass: '' }));
+                        }}
+                        className={INPUT_CLASS}
+                      />
+                      {configErrors.activeClass && (
+                        <p className="mt-1 text-xs text-red-600">{configErrors.activeClass}</p>
+                      )}
+                    </div>
+
+                    <div>
+                      <label htmlFor="env-mode" className="block text-xs font-medium text-zinc-700">
+                        Mode
+                      </label>
+                      <select
+                        id="env-mode"
+                        value={configDraft.environment}
+                        onChange={(e) =>
+                          setConfigDraft((prev) => ({
+                            ...prev,
+                            environment: e.target.value as PlatformConfig['environment'],
+                          }))
+                        }
+                        className={INPUT_CLASS}
+                      >
+                        <option value="Classroom Prototype">Classroom Prototype</option>
+                        <option value="QA Sandbox">QA Sandbox</option>
+                      </select>
+                    </div>
+
+                    <div className="space-y-2.5 border-t border-zinc-200 pt-4">
+                      <label className="flex cursor-pointer items-start gap-2.5 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={configDraft.defaultSoundEnabled}
+                          onChange={(e) =>
+                            setConfigDraft((prev) => ({
+                              ...prev,
+                              defaultSoundEnabled: e.target.checked,
+                            }))
+                          }
+                          className="mt-0.5 size-4 rounded border-zinc-300 accent-zinc-900"
+                        />
+                        <span>
+                          <span className="block text-xs font-medium text-zinc-900">
+                            Audio cues enabled by default
                           </span>
-                          <span className="rounded-full bg-slate-200 px-2 py-0.5 capitalize text-slate-800">
-                            {activity.format}
+                          <span className="block text-xs text-zinc-500">
+                            Turn on sound feedback for new learner sessions.
                           </span>
                         </span>
+                      </label>
+
+                      <label className="flex cursor-pointer items-start gap-2.5 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={configDraft.autoSyncOnReconnect}
+                          onChange={(e) =>
+                            setConfigDraft((prev) => ({
+                              ...prev,
+                              autoSyncOnReconnect: e.target.checked,
+                            }))
+                          }
+                          className="mt-0.5 size-4 rounded border-zinc-300 accent-zinc-900"
+                        />
+                        <span>
+                          <span className="block text-xs font-medium text-zinc-900">
+                            Auto-sync on reconnect
+                          </span>
+                          <span className="block text-xs text-zinc-500">
+                            Flush queued PENDING records when connectivity returns.
+                          </span>
+                        </span>
+                      </label>
+                    </div>
+
+                    {configErrors.form && (
+                      <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                        {configErrors.form}
+                      </p>
+                    )}
+
+                    <button type="submit" className={BTN_PRIMARY}>
+                      Save settings
+                    </button>
+                  </div>
+                </form>
+
+                <div className="space-y-6">
+                  <div className="rounded-lg border border-zinc-200 bg-white p-5 shadow-xs">
+                    <h2 className="text-sm font-semibold text-zinc-900">
+                      Loaded activities{' '}
+                      <span className="ml-1 font-normal text-zinc-500 tabular-nums">
+                        ({activities.length})
+                      </span>
+                    </h2>
+                    <p className="mt-1 text-xs text-zinc-500">
+                      Read-only modules from{' '}
+                      <code className="rounded bg-zinc-100 px-1">@/lib/data</code>.
+                    </p>
+                    {activities.length === 0 ? (
+                      <p className="mt-3 text-xs text-zinc-500">No activities loaded.</p>
+                    ) : (
+                      <ul className="mt-3 divide-y divide-zinc-200 rounded-md border border-zinc-200">
+                        {activities.map((activity) => (
+                          <li
+                            key={activity.id}
+                            className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-sm"
+                          >
+                            <span className="font-medium text-zinc-900">{activity.title}</span>
+                            <span className="flex items-center gap-1.5">
+                              <Badge>{DOMAIN_LABELS[activity.domain]}</Badge>
+                              <Badge>
+                                <span className="capitalize">{activity.format}</span>
+                              </Badge>
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  <div className="rounded-lg border border-red-200 bg-white p-5 shadow-xs">
+                    <h2 className="text-sm font-semibold text-zinc-900">Data controls</h2>
+                    <p className="mt-1 text-xs text-zinc-500">
+                      Seed sample records for QA or reset local browser storage to defaults.
+                    </p>
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={handleSeedSampleResults}
+                        className={BTN_SECONDARY}
+                      >
+                        <Icons.Plus />
+                        Seed 3 PENDING records
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setModal({ type: 'reset-all' })}
+                        className={BTN_DANGER_OUTLINE}
+                      >
+                        <Icons.RotateCcw />
+                        Reset local data
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {/* ==============================================================
+             * TAB 4: SYNC & QA
+             * ============================================================== */}
+            {activeTab === 'qa' && (
+              <section
+                aria-label="Offline and online QA verification"
+                className="overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-4 py-3">
+                  <div className="inline-flex rounded-md border border-zinc-200 bg-zinc-50 p-0.5">
+                    {(['ALL', 'PENDING', 'SYNCED'] as const).map((filter) => (
+                      <button
+                        key={filter}
+                        type="button"
+                        onClick={() => setQueueFilter(filter)}
+                        aria-pressed={queueFilter === filter}
+                        className={`${FOCUS} cursor-pointer rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+                          queueFilter === filter
+                            ? 'bg-white text-zinc-900 shadow-xs'
+                            : 'text-zinc-500 hover:text-zinc-900'
+                        }`}
+                      >
+                        {filter === 'ALL' ? 'All' : filter}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={handleSeedSampleResults}
+                      className={BTN_SECONDARY}
+                    >
+                      <Icons.Plus />
+                      Seed records
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleManualSync}
+                      disabled={!isOnline}
+                      className={BTN_PRIMARY}
+                    >
+                      <Icons.Refresh />
+                      Run sync
+                    </button>
+                  </div>
+                </div>
+
+                {filteredResults.length === 0 ? (
+                  <div className="p-4">
+                    <EmptyState
+                      icon={<Icons.Activity />}
+                      title="No records in queue"
+                      description="Play an activity as a student or seed sample PENDING records to verify offline sync behavior."
+                      actionLabel="Seed 3 test records"
+                      onAction={handleSeedSampleResults}
+                    />
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[640px] border-collapse text-left text-sm">
+                      <thead>
+                        <tr className="border-b border-zinc-200 bg-zinc-50/80 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                          <th className="px-4 py-2.5">Record</th>
+                          <th className="px-4 py-2.5">Student</th>
+                          <th className="px-4 py-2.5">Activity</th>
+                          <th className="px-4 py-2.5">Metrics</th>
+                          <th className="px-4 py-2.5">Status</th>
+                          <th className="px-4 py-2.5 text-right">Recorded</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-zinc-200">
+                        {filteredResults.map((row) => {
+                          const student = studentMap.get(row.studentId);
+                          const activity = activityMap.get(row.activityId);
+                          return (
+                            <tr
+                              key={row.recordId}
+                              className="transition-colors hover:bg-zinc-50/70"
+                            >
+                              <td className="px-4 py-3 font-mono text-xs text-zinc-500">
+                                {row.recordId}
+                              </td>
+                              <td className="px-4 py-3 font-medium text-zinc-900">
+                                {student ? student.name : `${row.studentId} (removed)`}
+                              </td>
+                              <td className="px-4 py-3 text-zinc-700">
+                                {activity ? activity.title : row.activityId}
+                              </td>
+                              <td className="px-4 py-3 text-xs text-zinc-600 tabular-nums">
+                                {row.accuracy}% · {row.attempts} tries · {row.completionTimeSec}s ·{' '}
+                                {row.starsEarned}★
+                              </td>
+                              <td className="px-4 py-3">
+                                <Badge tone={row.syncStatus === 'SYNCED' ? 'success' : 'warning'}>
+                                  {row.syncStatus}
+                                </Badge>
+                              </td>
+                              <td className="px-4 py-3 text-right font-mono text-xs text-zinc-500 tabular-nums">
+                                {formatDateTime(row.createdAt)}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            )}
+
+            {/* ==============================================================
+             * TAB 5: AUDIT LOGS
+             * ============================================================== */}
+            {activeTab === 'audit' && (
+              <section
+                aria-label="Admin audit logs"
+                className="overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 px-4 py-3">
+                  <h2 className="text-sm font-semibold text-zinc-900">
+                    Event history{' '}
+                    <span className="ml-1 font-normal text-zinc-500 tabular-nums">
+                      ({auditLogs.length})
+                    </span>
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={handleExportAuditJson}
+                    disabled={auditLogs.length === 0}
+                    className={BTN_SECONDARY}
+                  >
+                    <Icons.Download />
+                    Export JSON
+                  </button>
+                </div>
+
+                {auditLogs.length === 0 ? (
+                  <div className="p-4">
+                    <EmptyState
+                      icon={<Icons.ScrollText />}
+                      title="No events recorded"
+                      description="Student edits, staff changes, configuration saves, seed/reset actions, and sync attempts appear here automatically."
+                    />
+                  </div>
+                ) : (
+                  <ul className="divide-y divide-zinc-200">
+                    {auditLogs.map((entry) => (
+                      <li
+                        key={entry.id}
+                        className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm transition-colors hover:bg-zinc-50/70"
+                      >
+                        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+                          <Badge tone={auditTone[entry.level]}>{entry.action}</Badge>
+                          <span className="text-zinc-700">{entry.detail}</span>
+                        </div>
+                        <time
+                          className="font-mono text-xs text-zinc-400 tabular-nums"
+                          dateTime={entry.timestamp}
+                        >
+                          {formatDateTime(entry.timestamp)}
+                        </time>
                       </li>
                     ))}
                   </ul>
                 )}
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* ==================================================================
-         * TAB 4: OFFLINE / ONLINE QA VERIFICATION
-         * ================================================================== */}
-        {activeTab === 'qa' && (
-          <section
-            aria-label="Offline and online QA verification"
-            className="rounded-3xl border-2 border-slate-200 bg-white p-5 shadow-xs"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-extrabold">Sync Queue &amp; QA Verification</h2>
-                <p className="text-xs text-slate-600">
-                  Verify <code className="rounded bg-slate-100 px-1">PENDING → SYNCED</code>{' '}
-                  transitions during offline/online classroom tests.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={handleSeedSampleResults}
-                  className={`${FOCUS_RING} min-h-10 cursor-pointer rounded-xl border border-emerald-400 bg-emerald-50 px-3.5 text-xs font-bold text-emerald-950 hover:bg-emerald-100`}
-                >
-                  + Seed PENDING
-                </button>
-                <button
-                  type="button"
-                  onClick={handleManualSync}
-                  disabled={!isOnline}
-                  className={`${FOCUS_RING} min-h-10 cursor-pointer rounded-xl bg-violet-700 px-4 text-xs font-bold text-white hover:bg-violet-800 disabled:cursor-not-allowed disabled:opacity-50`}
-                >
-                  Run Sync Now
-                </button>
-              </div>
-            </div>
-
-            <div className="mt-4 flex flex-wrap gap-2">
-              {(['ALL', 'PENDING', 'SYNCED'] as const).map((filter) => (
-                <button
-                  key={filter}
-                  type="button"
-                  onClick={() => setQueueFilter(filter)}
-                  aria-pressed={queueFilter === filter}
-                  className={`${FOCUS_RING} min-h-9 cursor-pointer rounded-full border px-3.5 text-xs font-bold ${
-                    queueFilter === filter
-                      ? 'border-violet-700 bg-violet-700 text-white'
-                      : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  {filter}
-                </button>
-              ))}
-            </div>
-
-            <div className="mt-4">
-              {filteredResults.length === 0 ? (
-                <EmptyState
-                  title="No matching activity records"
-                  description="Complete an activity as a student or seed sample PENDING records to test offline resilience and sync."
-                  actionLabel="Seed 3 Test Records"
-                  onAction={handleSeedSampleResults}
-                />
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[640px] border-collapse text-left text-sm">
-                    <thead>
-                      <tr className="border-b-2 border-slate-200 text-xs uppercase tracking-wide text-slate-600">
-                        <th className="py-2 pr-3">Record</th>
-                        <th className="py-2 pr-3">Student</th>
-                        <th className="py-2 pr-3">Activity</th>
-                        <th className="py-2 pr-3">Metrics</th>
-                        <th className="py-2 pr-3">Status</th>
-                        <th className="py-2">Recorded</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200">
-                      {filteredResults.map((row) => {
-                        const student = studentMap.get(row.studentId);
-                        const activity = activityMap.get(row.activityId);
-                        return (
-                          <tr key={row.recordId}>
-                            <td className="py-2.5 pr-3 font-mono text-xs text-slate-600">
-                              {row.recordId}
-                            </td>
-                            <td className="py-2.5 pr-3 font-semibold">
-                              {student ? student.name : `${row.studentId} (removed)`}
-                            </td>
-                            <td className="py-2.5 pr-3">
-                              {activity ? activity.title : row.activityId}
-                            </td>
-                            <td className="py-2.5 pr-3 text-xs text-slate-700">
-                              {row.accuracy}% · {row.attempts} tries · {row.completionTimeSec}s · ⭐
-                              {row.starsEarned}
-                            </td>
-                            <td className="py-2.5 pr-3">
-                              <span
-                                className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                                  row.syncStatus === 'SYNCED'
-                                    ? 'bg-emerald-100 text-emerald-900'
-                                    : 'bg-amber-100 text-amber-950'
-                                }`}
-                              >
-                                {row.syncStatus}
-                              </span>
-                            </td>
-                            <td className="py-2.5 text-xs text-slate-600">
-                              {formatDateTime(row.createdAt)}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          </section>
-        )}
-
-        {/* ==================================================================
-         * TAB 5: AUDIT LOGS (ASSIGNMENT 1 SYSTEM ADMIN)
-         * ================================================================== */}
-        {activeTab === 'audit' && (
-          <section
-            aria-label="Admin audit logs"
-            className="rounded-3xl border-2 border-slate-200 bg-white p-5 shadow-xs"
-          >
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-lg font-extrabold">Audit Log ({auditLogs.length})</h2>
-                <p className="text-xs text-slate-600">
-                  Tracks admin profile changes, settings updates, seed/reset actions, and sync
-                  events on this device (max {MAX_AUDIT_ENTRIES} entries).
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={handleExportAuditJson}
-                disabled={auditLogs.length === 0}
-                className={`${FOCUS_RING} min-h-10 cursor-pointer rounded-xl border border-slate-300 bg-slate-50 px-4 text-xs font-bold text-slate-800 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50`}
-              >
-                Export JSON
-              </button>
-            </div>
-
-            {auditLogs.length === 0 ? (
-              <EmptyState
-                title="No audit events yet"
-                description="Actions such as adding a student, changing settings, seeding QA records, or syncing will appear here with timestamps."
-              />
-            ) : (
-              <ul className="space-y-2">
-                {auditLogs.map((entry) => (
-                  <li
-                    key={entry.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-sm"
-                  >
-                    <div className="min-w-0">
-                      <span
-                        className={`mr-2 inline-block rounded-full border px-2 py-0.5 text-[11px] font-bold uppercase ${levelStyles[entry.level]}`}
-                      >
-                        {entry.action}
-                      </span>
-                      <span className="text-slate-800">{entry.detail}</span>
-                    </div>
-                    <time className="text-xs font-mono text-slate-600" dateTime={entry.timestamp}>
-                      {formatDateTime(entry.timestamp)}
-                    </time>
-                  </li>
-                ))}
-              </ul>
+              </section>
             )}
-          </section>
-        )}
+          </div>
+        </main>
       </div>
 
-      {/* Confirmation Modal */}
+      {/* Confirmation Dialog */}
       <ConfirmDialog
         open={modal !== null}
         title={
@@ -1999,15 +2278,15 @@ export default function AdminPage() {
         }
         message={
           modal?.type === 'reset-all'
-            ? 'This will clear all local students, activity results, star totals, staff directory changes, settings, and audit logs, then restore default demo data.'
+            ? 'This clears local students, activity results, star totals, staff directory changes, settings, and audit logs, then restores default demo records.'
             : modal?.type === 'delete-staff'
               ? `Remove ${modal?.targetName ?? 'this staff account'} from the local directory?`
               : `Remove ${modal?.targetName ?? 'this student'} from the roster? Historical activity results remain preserved for reporting.`
         }
-        confirmLabel={modal?.type === 'reset-all' ? 'Yes, Reset Everything' : 'Yes, Remove'}
+        confirmLabel={modal?.type === 'reset-all' ? 'Reset everything' : 'Remove'}
         onConfirm={handleConfirmModal}
         onCancel={() => setModal(null)}
       />
-    </main>
+    </div>
   );
 }

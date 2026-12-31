@@ -569,9 +569,10 @@ function clearAdminKeys(): void {
   window.localStorage.removeItem(ADMIN_STORAGE_KEYS.audit);
 }
 
-function syncAuthorizedStudents(students: Student[]): void {
+function syncAuthorizedStudent(id: string): void {
   try {
     const existing = readAuthorizedStudents();
+    const students = getStudents().filter(student => student.id === id);
     const existingById = new Map(existing.map((profile) => [profile.id, profile]));
     const nowIso = new Date().toISOString();
     const synced: AuthorizedStudent[] = students.map((student) => {
@@ -587,7 +588,7 @@ function syncAuthorizedStudents(students: Student[]): void {
     });
     window.localStorage.setItem(
       AUTHORIZED_STUDENTS_STORAGE_KEY,
-      JSON.stringify(synced)
+      JSON.stringify([...existing.filter(profile => profile.id !== id), ...synced])
     );
   } catch {
     // Keep admin actions working even if authorized profiles storage is unavailable.
@@ -955,7 +956,7 @@ function AdminPanel({ cloud }: { cloud?: Workspace }) {
           await cloud.refresh();
         } else {
           updateStudent(editingStudentId, validation.data);
-          syncAuthorizedStudents(getStudents());
+          syncAuthorizedStudent(editingStudentId);
         }
         setAuditLogs(
           appendAuditLog(
@@ -977,7 +978,7 @@ function AdminPanel({ cloud }: { cloud?: Workspace }) {
           await cloud.refresh();
         } else {
           addStudent(newStudent);
-          syncAuthorizedStudents(getStudents());
+          syncAuthorizedStudent(newStudent.id);
         }
         setAuditLogs(
           appendAuditLog(
@@ -1233,7 +1234,7 @@ function AdminPanel({ cloud }: { cloud?: Workspace }) {
           await cloud.refresh();
         } else {
           deleteStudent(modal.targetId);
-          syncAuthorizedStudents(getStudents());
+          syncAuthorizedStudent(modal.targetId);
         }
         if (editingStudentId === modal.targetId) resetStudentForm();
         setAuditLogs(

@@ -41,57 +41,7 @@ function readStudentAccounts(): StudentAccount[] {
   });
 }
 
-async function hashPassword(password: string, salt: string): Promise<string> {
-  const data = new TextEncoder().encode(`${salt}:${password}`);
-  const digest = await crypto.subtle.digest('SHA-256', data);
-  return Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, '0')
-  ).join('');
-}
-
-export async function createStudentAccount(
-  studentId: string,
-  username: string,
-  password: string
-): Promise<void> {
-  const normalizedUsername = username.trim().toLocaleLowerCase();
-  const accounts = readStudentAccounts();
-  if (
-    accounts.some((account) => account.username === normalizedUsername)
-  ) {
-    throw new Error('That username is already in use. Please choose another.');
-  }
-
-  const passwordSalt = crypto.randomUUID();
-  const passwordHash = await hashPassword(password, passwordSalt);
-  window.localStorage.setItem(
-    STUDENT_ACCOUNTS_STORAGE_KEY,
-    JSON.stringify([
-      ...accounts,
-      {
-        studentId,
-        username: normalizedUsername,
-        passwordSalt,
-        passwordHash,
-      },
-    ])
-  );
-}
-
-export async function verifyStudentAccount(
-  username: string,
-  password: string
-): Promise<StudentAccount | null> {
-  const normalizedUsername = username.trim().toLocaleLowerCase();
-  const account = readStudentAccounts().find(
-    (item) => item.username === normalizedUsername
-  );
-  if (!account) return null;
-
-  const passwordHash = await hashPassword(password, account.passwordSalt);
-  return passwordHash === account.passwordHash ? account : null;
-}
-
+// Only staff removal of legacy records remains supported.
 export function removeStudentAccount(studentId: string): void {
   const accounts = readStudentAccounts();
   window.localStorage.setItem(

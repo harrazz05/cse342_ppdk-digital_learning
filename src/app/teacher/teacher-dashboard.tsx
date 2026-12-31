@@ -9,7 +9,8 @@ import {
   type FormEvent,
 } from 'react';
 import type { ActivityResult, Student } from '@/lib/data';
-import { cloudEnabled, cloudError } from '@/lib/firebase';
+import { refreshDeviceRoster } from '@/lib/picture-roster';
+import { cloudEnabled, cloudError, logout } from '@/lib/firebase';
 import { classroom, type Classroom } from '@/lib/firestore';
 import StaffProfileManager from '../staff-profile-manager';
 import {
@@ -113,7 +114,9 @@ export default function TeacherDashboard() {
     setFirestoreLoading(true);
     setFirestoreError('');
     try {
-      setFirestoreSnapshot(await classroom('teacher'));
+      const current = await classroom('teacher');
+      setFirestoreSnapshot(current);
+      refreshDeviceRoster(current);
     } catch (cause) {
       setFirestoreSnapshot(null);
       setFirestoreError(cloudError(cause));
@@ -307,7 +310,7 @@ export default function TeacherDashboard() {
                 : `${pendingCount} pending results`}
             </span>
             <Link
-              href="/"
+              href="/" onClick={() => void logout()}
               className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50"
             >
               Home

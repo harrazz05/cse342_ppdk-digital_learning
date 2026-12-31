@@ -4,7 +4,6 @@ import CloudWorkspace, { type Workspace } from './cloud-workspace';
 import { logout } from '@/lib/firebase';
 import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { DEMO_STAFF_ACCOUNTS } from '@/lib/demo-staff-accounts';
 import {
   authorizeProfile,
   getAuthorizedProfiles,
@@ -133,49 +132,17 @@ function Profiles({
           role="note"
           className="mb-6 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm leading-6 text-amber-950"
         >
-          {cloud ? 'Cloud profiles require linked Firebase accounts. Staff IDs only unlock local picture login.' :
+          {cloud ? 'Choose the students for this browser under Set up Picture Login, then sign out.' :
             'Local demo only. Use fictional student data.'}
         </div>
 
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-          <section className="mb-8 rounded-2xl border border-[#d9c9f0] bg-[#faf8fd] p-5">
-            <p className="text-sm font-bold text-[#7155a3]">
-              {roleTitle} IDs
-            </p>
-            <h2 className="mt-1 text-xl font-extrabold text-slate-900">
-              Share a {roleTitle.toLowerCase()} ID
-            </h2>
-            <p className="mt-2 text-sm leading-6 text-slate-600">
-              {role === 'teacher'
-                ? 'Students can enter a teacher or administrator ID to unlock picture login. A teacher ID is also required to create a student account.'
-                : 'Students can enter a teacher or administrator ID to unlock picture login.'}
-            </p>
-            <ul className="mt-4 flex flex-wrap gap-3">
-              {DEMO_STAFF_ACCOUNTS.filter((account) => account.role === role).map(
-                (account) => (
-                  <li key={account.staffId}>
-                    <code className="inline-block rounded-xl border border-[#d9c9f0] bg-white px-4 py-3 text-xl font-extrabold text-[#392268]">
-                      {account.staffId}
-                    </code>
-                  </li>
-                )
-              )}
-            </ul>
-          </section>
           {cloud && role === 'teacher' && (
             <ul className="mb-4">
               {profiles.map(s => <li className="p-2" key={s.id}>{s.avatarUrl} {s.name} · {s.id}</li>)}
             </ul>
           )}
-          {role === 'teacher' && (
-            <p className="mb-6 rounded-2xl border border-indigo-200 bg-indigo-50 p-5 text-sm leading-6 text-indigo-950">
-              You do not need to create student picture profiles here. Students
-              can register their own profile with a teacher ID, or use any
-              teacher/admin ID on picture login to choose a registered profile.
-            </p>
-          )}
-
-          {role === 'admin' && (
+          {!cloud && (
             <>
               <div className="mb-6">
                 <p className="text-sm font-bold text-[#7155a3]">
@@ -185,8 +152,7 @@ function Profiles({
                   Create and authorize a profile
                 </h2>
                 <p className="mt-2 text-sm leading-6 text-slate-600">
-                  Administrator-managed profiles are available after a student
-                  enters any teacher or administrator ID on picture login.
+                  Authorised pictures appear on this device.
                 </p>
               </div>
 
@@ -252,7 +218,7 @@ function Profiles({
             </p>
           )}
 
-          {role === 'admin' && (
+          {!cloud && (
             <div className="mt-8">
             <div className="mb-4 flex items-center justify-between gap-3">
               <h3 className="text-lg font-extrabold text-slate-900">

@@ -89,6 +89,7 @@ async function provision(role) {
 
 const ref = doc(db, 'students', studentId);
 await denied(getDoc(ref));
+await denied(getDocs(collection(db, 'students')));
 const admin = await provision('admin');
 d.initializeData();
 const seed = localStorage.ppdk_students;
@@ -207,8 +208,47 @@ for (const [role, email] of [['admin', admin], ['teacher', teacherEmail], ['stud
   }
   console.log('PASS password, linked Google emulator credential and UID for', role);
 }
+const pictures = load('./picture-roster');
+const dashboard = load('./teacher-dashboard-data');
+assert.deepEqual(pictures.pictureStudents(), []);
+const other = report.students.find(s => s.id !== studentId);
+const firstProfile = { ...other, name: 'Aina Nur', avatarUrl: '🦋' };
+const secondProfile = { ...firstProfile, id: studentId, avatarUrl: '🦁' };
+const third = { ...firstProfile, id: 'other-' + id, name: 'Lee' };
+const checkList = students => pictures.saveDeviceRoster({ students, activities: [] }, 'all');
+checkList([firstProfile, third]);
+assert.equal(pictures.verifyPicture('  aINA   NUR ', '🦋').id, firstProfile.id);
+assert.equal(pictures.verifyPicture('Aina Nur', '🦁'), null);
+assert.equal(pictures.verifyPicture('Lee', '🦋').id, third.id);
+assert.equal(pictures.verifyPicture('   ', '🦋'), null);
+checkList([firstProfile, secondProfile, third]);
+assert.equal(pictures.verifyPicture('Aina Nur', '🦁').id, secondProfile.id);
+checkList([firstProfile, { ...secondProfile, name: 'AINA  NUR', avatarUrl: '🦋' }]);
+assert.equal(pictures.verifyPicture('Aina Nur', '🦋'), null);
+checkList([]);
+assert.equal(pictures.verifyPicture('Aina Nur', '🦋'), null);
+console.log('PASS name normalization, wrong picture, shared avatars, duplicate names, ambiguous pairs and removal');
+pictures.saveDeviceRoster(report, [studentId, other.id]);
+localStorage.setItem('ppdk_selected_student_id', other.id);
+localStorage.setItem('ppdk_student_account_login_id', other.id);
+await accounts.logout();
+assert.equal(localStorage.getItem('ppdk_selected_student_id'), null);
+assert.equal(localStorage.getItem('ppdk_student_account_login_id'), null);
 online(false);
-reloaded.saveResult({ ...row, recordId: 'logout-' + id });
+reloaded.setStudentStarTotal(studentId, 42);
+const roster = pictures.pictureStudents();
+assert.equal(roster.length, 2);
+assert.equal(roster.find(s => s.id === studentId).totalStars, 42);
+assert.equal(roster.find(s => s.id === other.id).totalStars, other.totalStars);
+assert.equal(roster.find(s => s.id === other.id).name, other.name.trim());
+assert.equal(roster.find(s => s.id === other.id).avatarUrl, other.avatarUrl);
+const games = pictures.readDeviceRoster().activities;
+dashboard.setActivityAssigned(studentId, row.activityId, true);
+assert.deepEqual(dashboard.getStudentActivities(studentId, games).activities.map(a => a.id), [row.activityId]);
+assert.equal(dashboard.getStudentActivities(other.id, games).activities.length, games.length);
+reloaded.saveResult({ ...row, recordId: 'logout-' + id }, 'local');
+assert.equal(reloaded.getPendingRecords()[0].studentId, studentId);
+console.log('PASS offline picture subset, rewards, assignments, session cleanup and pending learner ID');
 await accounts.logout();
 assert.equal(cloud.cachedLearner(), null);
 assert.equal(reloaded.getPendingRecords().length, 1);
@@ -234,7 +274,37 @@ for (const code of ['auth/popup-closed-by-user', 'auth/popup-blocked', 'auth/acc
 popupError = undefined;
 console.log('PASS role mismatch, missing role, rejected link, offline, logout queue and simulated popup errors');
 await signInWithEmailAndPassword(auth, admin, password);
+assert.equal(await reloaded.syncPendingRecords(false), 0);
+assert.equal(await reloaded.syncPendingRecords(true), 1);
+assert.equal((await getDoc(doc(db, 'activityResults', 'logout-' + id))).data().studentId, studentId);
+const legacyId = 'legacy-' + id;
+pictures.saveDeviceRoster(await cloud.pictureClassroom(), 'all');
+const legacy = await fetch('http://127.0.0.1:8080/v1/projects/demo-ppdk-usm/databases/(default)/documents/students/' + legacyId, {
+  method: 'PATCH', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+  body: JSON.stringify({ fields: {
+    id: { stringValue: legacyId }, name: { stringValue: 'Aina' }, avatarUrl: { stringValue: '🦋' },
+    active: { booleanValue: true }, totalStars: { integerValue: '6' },
+  } }),
+});
+assert(legacy.ok);
+await pictures.refreshBeforeSignOut();
+assert.deepEqual(pictures.pictureStudents().find(s => s.id === legacyId),
+  { id: legacyId, name: 'Aina', avatarUrl: '🦋', totalStars: 6 });
+online(false);
+await accounts.logout();
+assert(pictures.pictureStudents().some(s => s.id === legacyId));
+online(true);
+await signInWithEmailAndPassword(auth, admin, password);
 await cloud.changeProfile(student, 2, false);
+const refreshed = await cloud.classroom('admin');
+pictures.refreshDeviceRoster(refreshed);
+assert(!pictures.pictureStudents().some(s => s.id === studentId));
+assert.equal(pictures.pictureStudents().length, refreshed.students.length);
+pictures.saveDeviceRoster(report, [studentId, other.id]);
+console.log('PASS staff-only whole-class refresh, legacy emoji profile, offline cache and deactivation');
+pictures.refreshDeviceRoster(await cloud.classroom('admin'));
+assert.deepEqual(pictures.pictureStudents().map(s => s.id), [other.id]);
+console.log('PASS manual administrator upload after reconnect and device revocation');
 googleSubject = 'google-student' + id;
 await assert.rejects(accounts.loginWithGoogle('student'), /missing or inactive/);
 assert.equal(auth.currentUser, null);

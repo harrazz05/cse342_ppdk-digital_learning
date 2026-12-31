@@ -4,7 +4,7 @@ import { GoogleSignIn } from './google-sign-in';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { cloudEnabled, cloudError, login, logout, signInMessage } from '@/lib/firebase';
+import { cloudEnabled, cloudError, login, signInMessage } from '@/lib/firebase';
 import { DEMO_STAFF_ACCOUNTS, matchesDemo } from '@/lib/demo-staff-accounts';
 import {
   getPendingRecords,
@@ -242,43 +242,17 @@ export default function Home() {
           </div>
 
           {role === 'student' ? (
-            <div className="rounded-3xl border border-[#e9e2f4] bg-[#faf8fd] p-6 sm:p-7">
-              <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#eee7f8] text-3xl">
-                🧩
-              </div>
-              <h3 className="text-xl font-extrabold text-slate-900">
-                Student sign in
-              </h3>
-              <p className="mt-2 text-sm leading-6 text-slate-600">
-                Choose the sign-in option that works best for you.
-              </p>
-              <div inert={busy} className="mt-6 grid gap-3 sm:grid-cols-2">
-                <Link
-                  href="/student/account"
-                  className="flex min-h-20 flex-col justify-center rounded-2xl bg-[#5b3b91] px-5 py-3 text-left text-white shadow-[0_5px_0_0_#392268] transition hover:bg-[#4d327b] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#392268] active:translate-y-1 active:shadow-none"
-                >
-                  <span className="font-bold">
-                    Username &amp; password
-                  </span>
-                  <span className="mt-1 text-xs text-white/80">
-                    Sign in or create an account
-                  </span>
-                </Link>
-                <Link
-                  href="/student" onClick={() => void logout().catch(() => {})}
-                  className="flex min-h-20 flex-col justify-center rounded-2xl border-2 border-[#7155a3] bg-white px-5 py-3 text-left text-[#392268] transition hover:bg-[#f5f1fb] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#392268]"
-                >
-                  <span className="font-bold">Picture login</span>
-                  <span className="mt-1 text-xs text-slate-600">
-                    Tap your authorized picture
-                  </span>
-                </Link>
-              </div>
-              <GoogleSignIn role="student" disabled={busy} onBusy={setBusy} onError={setStaffNotice} />
-              {staffNotice && <p role="alert" className="mt-3 text-sm text-rose-800">{staffNotice}</p>}
-              <p className="mt-4 text-center text-xs text-slate-500">
-                {cloudEnabled ? 'Use your linked Firebase email for cloud sync. Picture login works locally.' : 'New account? Ask your teacher for a signup code.'}
-              </p>
+            <div className="rounded-3xl border border-[#e9e2f4] bg-[#faf8fd] p-6 text-center sm:p-8">
+              <span aria-hidden="true" className="text-6xl">🌟</span>
+              <h3 className="mt-4 text-3xl font-extrabold text-slate-900">Ready to Learn?</h3>
+              <p className="mt-2 text-lg text-slate-700">Enter your name and choose your picture!</p>
+              <Link
+                href="/student"
+                className="mt-6 flex min-h-24 w-full items-center justify-center gap-3 rounded-2xl bg-[#5b3b91] px-4 py-4 text-2xl font-bold text-white shadow-[0_6px_0_#392268] hover:bg-[#4d327b] focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-[#392268] active:translate-y-1 active:shadow-none"
+              >
+                <span aria-hidden="true" className="text-4xl">🖼️</span>
+                Picture Login
+              </Link>
             </div>
           ) : (
             <form
@@ -375,7 +349,7 @@ export default function Home() {
           </p>
         </section>
       </div>
-      <footer className="w-full max-w-6xl border-t border-slate-300 pt-4 text-sm text-slate-700">
+      {role !== 'student' && <footer className="w-full max-w-6xl border-t border-slate-300 pt-4 text-sm text-slate-700">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="font-bold">
@@ -398,7 +372,7 @@ export default function Home() {
           {syncMessage ||
             (online === false && 'Sync will retry when you reconnect.')}
         </p>
-      </footer>
+      </footer>}
     </main>
   );
 }

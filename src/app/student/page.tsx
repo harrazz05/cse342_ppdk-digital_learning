@@ -9,18 +9,11 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type FormEvent,
 } from 'react';
-import { cachedLearner, restoreLearner } from '@/lib/firestore';
-import { logout, signInMessage } from '@/lib/firebase';
-import { LinkGoogleAccount } from '../google-sign-in';
+import { cloudEnabled, logout } from '@/lib/firebase';
+import { pictureStudents, readDeviceRoster, refreshBeforeSignOut, verifyPicture } from '@/lib/picture-roster';
 import * as dataModule from '@/lib/data';
 import type { ActivityResult, Domain, Student } from '@/lib/data';
-import {
-  AUTHORIZED_STUDENTS_STORAGE_KEY,
-  isPictureLoginAccessValid,
-  readAuthorizedStudents,
-} from '@/lib/student-profiles';
 import {
   getStudentActivities,
   subscribeToTeacherDashboard,
@@ -129,21 +122,15 @@ interface SessionSummary {
   activity: Activity;
   correctCount: number;
   totalRounds: number;
-  savedVia: 'module' | 'localStorage';
 }
 
-type ActivitySource = 'module' | 'localStorage' | 'empty';
 
 /* ============================================================================
- * 2. CONSTANTS, THEME MAP, MOCK STUDENTS & OPTIONAL DEMO SAMPLES
+ * 2. CONSTANTS, THEME MAP & OPTIONAL DEMO SAMPLES
  * ============================================================================ */
 
 const STORAGE_KEYS = {
-  students: 'ppdk_students',
   activities: 'ppdk_activities',
-  resultsQueue: 'ppdk_activity_results_queue',
-  studentStars: 'ppdk_student_stars',
-  selectedStudentId: 'ppdk_selected_student_id',
 } as const;
 
 const DOMAIN_LABELS: Record<Domain, string> = {
@@ -189,20 +176,6 @@ const SORTING_BUCKET_STYLES: [string, string] = [
   'bg-violet-50 border-violet-400 text-violet-950 shadow-[0_6px_0_0_#a78bfa] hover:bg-violet-100',
 ];
 
-/**
- * Reads active student profiles from `@/lib/data` (`getStudents()`),
- * which also overlays earned stars from `ppdk_student_stars`.
- */
-function loadStudentsFromDataLayer(): Student[] {
-  const mod = dataModule as { getStudents?: () => Student[] };
-  if (typeof mod.getStudents !== 'function') return [];
-  try {
-    const loaded = mod.getStudents();
-    return Array.isArray(loaded) ? loaded : [];
-  } catch {
-    return [];
-  }
-}
 
 /**
  * Standalone demo seed — NEVER loaded automatically.
@@ -294,42 +267,6 @@ function generateCountingChoices(targetCount: number): number[] {
   return Array.from(choices).sort((a, b) => a - b);
 }
 
-function isValidActivity(raw: unknown): raw is Activity {
-  if (!raw || typeof raw !== 'object') return false;
-  const item = raw as Partial<Activity>;
-
-  if (typeof item.id !== 'string' || !item.id.trim()) return false;
-  if (typeof item.title !== 'string' || !item.title.trim()) return false;
-  if (
-    item.format !== 'matching' &&
-    item.format !== 'counting' &&
-    item.format !== 'sorting'
-  ) {
-    return false;
-  }
-
-  if (item.format === 'matching') {
-    return (
-      Array.isArray(item.options) &&
-      item.options.length >= 2 &&
-      item.options.length <= 4 &&
-      typeof item.correctAnswer === 'string' &&
-      item.options.some((opt) => opt.id === item.correctAnswer)
-    );
-  }
-
-  if (item.format === 'counting') {
-    return typeof item.targetCount === 'number' && item.targetCount >= 1;
-  }
-
-  // sorting
-  return (
-    Array.isArray(item.categories) &&
-    item.categories.length === 2 &&
-    Array.isArray(item.items) &&
-    item.items.length >= 1
-  );
-}
 
 /**
  * Converts any teacher-created `Activity` into playable rounds using its
@@ -425,19 +362,6 @@ function getActivityCountBadge(activity: Activity): string {
  * 4. OFFLINE-FIRST DATA ADAPTERS & NETWORK HOOK
  * ============================================================================ */
 
-function readActivitiesFromLocalStorage(): Activity[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEYS.activities);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(isValidActivity);
-  } catch {
-    return [];
-  }
-}
-
 function writeActivitiesToLocalStorage(activities: Activity[]): void {
   if (typeof window === 'undefined') return;
   try {
@@ -447,80 +371,6 @@ function writeActivitiesToLocalStorage(activities: Activity[]): void {
     );
   } catch {
     // Never crash on quota or restricted storage
-  }
-}
-
-/**
- * Reads teacher-created `Activity` objects from `@/lib/data` first
- * (`getActivities()` or `activities` array), falling back to `localStorage`
- * if `@/lib/data` has none yet.
- */
-function loadTeacherActivities(): {
-  activities: Activity[];
-  source: ActivitySource;
-} {
-  const mod = dataModule as {
-    getActivities?: () => unknown;
-    activities?: unknown;
-  };
-
-  if (typeof mod.getActivities === 'function') {
-    try {
-      const fromFn = mod.getActivities();
-      if (Array.isArray(fromFn)) {
-        const valid = fromFn.filter(isValidActivity);
-        if (valid.length > 0) {
-          return { activities: valid, source: 'module' };
-        }
-      }
-    } catch {
-      // Fall through to localStorage fallback
-    }
-  } else if (Array.isArray(mod.activities)) {
-    const valid = mod.activities.filter(isValidActivity);
-    if (valid.length > 0) {
-      return { activities: valid, source: 'module' };
-    }
-  }
-
-  const fromLocal = readActivitiesFromLocalStorage();
-  if (fromLocal.length > 0) {
-    return { activities: fromLocal, source: 'localStorage' };
-  }
-
-  return { activities: [], source: 'empty' };
-}
-
-function readLocalQueue(): ActivityResult[] {
-  const learner = cachedLearner();
-  return learner ? dataModule.getResultsByStudentId(learner.student.id) : dataModule.getResults();
-}
-
-function readStudentStarTotals(): Record<string, number> {
-  if (typeof window === 'undefined') return {};
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEYS.studentStars);
-    if (!raw) return {};
-    const parsed: unknown = JSON.parse(raw);
-    return parsed && typeof parsed === 'object'
-      ? (parsed as Record<string, number>)
-      : {};
-  } catch {
-    return {};
-  }
-}
-
-function writeStudentStarTotal(studentId: string, totalStars: number): void {
-  if (typeof window === 'undefined') return;
-  try {
-    const current = readStudentStarTotals();
-    current[studentId] = totalStars;
-    window.localStorage.setItem(
-      STORAGE_KEYS.studentStars,
-      JSON.stringify(current)
-    );
-  } catch {
-    // Ignore storage errors gracefully
   }
 }
 
@@ -658,7 +508,7 @@ function StudentAvatarVisual({
       <img
         src={avatarUrl}
         alt={name}
-        className="h-14 w-14 rounded-2xl object-cover border-2 border-white shadow-sm"
+        className={`${sizeClass === 'text-7xl' ? 'size-24' : 'size-14'} rounded-2xl object-cover border-2 border-white shadow-sm`}
       />
     );
   }
@@ -679,7 +529,6 @@ function StatusHeader({
   soundEnabled,
   onToggleSound,
   isOnline,
-  pendingCount,
 }: {
   student: Student | null;
   onLogout: () => void;
@@ -689,7 +538,6 @@ function StatusHeader({
   soundEnabled: boolean;
   onToggleSound: () => void;
   isOnline: boolean;
-  pendingCount: number;
 }) {
   return (
     <header className="w-full max-w-4xl mx-auto px-4 pt-4 pb-2">
@@ -767,11 +615,6 @@ function StatusHeader({
               />
               {isOnline ? 'Online' : 'Offline Mode'}
             </span>
-            {pendingCount > 0 && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 border border-indigo-200 text-indigo-800">
-                💾 {pendingCount} Pending
-              </span>
-            )}
           </div>
 
           <button
@@ -795,13 +638,13 @@ function StatusHeader({
           <button
             type="button"
             onClick={onLogout}
-            aria-label="Log out and return to sign in"
+            aria-label={student ? 'Log out' : 'Back to Home'}
             className="min-h-16 rounded-2xl border-2 border-rose-300 bg-rose-50 px-3 font-bold text-rose-900 transition hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700"
           >
             <span aria-hidden="true" className="mr-1">
               ↪
             </span>
-            <span>Log out</span>
+            <span>{student ? 'Log out' : 'Back to Home'}</span>
           </button>
         </div>
       </div>
@@ -820,143 +663,103 @@ function StatusHeader({
           />
           {isOnline ? 'Online' : 'Offline Mode'}
         </span>
-        {pendingCount > 0 && (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-indigo-50 border border-indigo-200 text-indigo-800">
-            💾 {pendingCount} Pending
-          </span>
-        )}
       </div>
     </header>
   );
 }
 
-function StudentAvatarPicker({
-  students,
-  activeStudentId,
-  onSelect,
-}: {
+const pictureColors = [
+  'border-violet-300 bg-violet-50', 'border-teal-300 bg-teal-50',
+  'border-amber-300 bg-amber-50', 'border-pink-300 bg-pink-50',
+];
+
+function shuffledPictures(students: Student[]) {
+  const choices = Array.from(new Set(students.map(student => student.avatarUrl)));
+  for (let i = choices.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [choices[i], choices[j]] = [choices[j], choices[i]];
+  }
+  return choices;
+}
+
+function StudentAvatarPicker({ students, onSelect, problem }: {
+  problem: string;
   students: Student[];
-  activeStudentId: string | null;
   onSelect: (student: Student) => void;
 }) {
-  const [staffId, setStaffId] = useState('');
-  const [isCodeAccepted, setIsCodeAccepted] = useState(false);
-  const [codeError, setCodeError] = useState('');
+  const [name, setName] = useState('');
+  const [choices, setChoices] = useState<string[] | null>(null);
+  const [error, setError] = useState('');
+  const title = useRef<HTMLHeadingElement>(null);
+  const input = useRef<HTMLInputElement>(null);
 
-  function handleAccessCodeSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!isPictureLoginAccessValid(staffId)) {
-      setCodeError('That staff ID is not valid. Ask your teacher or administrator.');
-      return;
+  function choose(avatarUrl: string) {
+    try {
+      const match = verifyPicture(name, avatarUrl);
+      if (match) {
+        onSelect(match);
+        return;
+      }
+      setError('Oops! Try again.');
+      setChoices(shuffledPictures(students));
+    } catch {
+      setError('Pictures could not be opened. Ask your teacher for help.');
     }
-
-    setCodeError('');
-    setIsCodeAccepted(true);
   }
 
   return (
-    <section
-      aria-labelledby="avatar-picker-title"
-      className="w-full max-w-4xl mx-auto px-4 py-8 flex-1 flex flex-col justify-center"
-    >
-      <div className="bg-white border-4 border-indigo-200 rounded-[2rem] p-6 sm:p-10 shadow-sm text-center">
-        <p className="inline-block px-4 py-1.5 rounded-full bg-indigo-100 text-indigo-900 font-bold text-sm mb-4">
-          Student Login
-        </p>
-        <h1
-          id="avatar-picker-title"
-          className="text-3xl sm:text-4xl font-extrabold text-slate-900 mb-2"
-        >
-          {isCodeAccepted ? 'Tap Your Picture!' : 'Enter Your Access Code'}
+    <section aria-labelledby="avatar-picker-title"
+      className="mx-auto flex w-full max-w-4xl flex-1 flex-col justify-center px-4 py-8">
+      <div className="rounded-[2rem] border-4 border-indigo-200 bg-white p-5 text-center shadow-sm sm:p-10">
+        <h1 id="avatar-picker-title" ref={title} tabIndex={-1} className="text-3xl font-extrabold text-slate-900 sm:text-4xl">
+          {choices ? 'Tap Your Picture!' : 'What is your name?'}
         </h1>
-        <p className="text-lg font-medium text-slate-600 mb-8">
-          {isCodeAccepted
-            ? 'Choose your picture to start playing.'
-            : 'Enter a teacher or administrator ID to unlock picture login.'}
-        </p>
-
-        {!isCodeAccepted ? (
-          <form
-            onSubmit={handleAccessCodeSubmit}
-            className="mx-auto max-w-xl rounded-2xl border-2 border-indigo-200 bg-indigo-50 p-6"
-          >
-            <label
-              htmlFor="picture-login-access-code"
-              className="mb-2 block text-left text-base font-bold text-slate-800"
-            >
-              Teacher or administrator ID
-            </label>
-            <input
-              id="picture-login-access-code"
-              value={staffId}
-              onChange={(event) => setStaffId(event.target.value)}
-              required
-              autoComplete="off"
-              autoCapitalize="characters"
-              className="min-h-14 w-full rounded-xl border-2 border-slate-300 bg-white px-4 text-center font-mono text-lg font-bold uppercase tracking-widest outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-200"
-              placeholder="Enter your staff ID"
-            />
-            <button
-              type="submit"
-              className="mt-4 min-h-14 w-full rounded-xl bg-indigo-600 px-5 py-3 text-lg font-bold text-white hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-indigo-700"
-            >
-              Unlock picture login
+        {problem && <p role="alert" className="mt-5 rounded-xl bg-amber-50 p-4 text-lg font-bold text-amber-950">{problem}</p>}
+        {students.length && !choices ? (
+          <form className="mx-auto mt-8 flex max-w-md flex-col gap-5" onSubmit={event => {
+            event.preventDefault();
+            if (!name.trim()) return;
+            setChoices(shuffledPictures(students));
+            title.current?.focus();
+          }}>
+            <input ref={input} type="text" value={name} aria-labelledby="avatar-picker-title"
+              autoComplete="off" spellCheck={false} enterKeyHint="next" maxLength={150}
+              onChange={event => setName(event.target.value)}
+              className="min-h-20 w-full rounded-2xl border-4 border-indigo-300 bg-indigo-50 px-4 text-center text-3xl font-bold focus:outline-4 focus:outline-indigo-800" />
+            <button type="submit" disabled={!name.trim()}
+              className="min-h-16 rounded-2xl bg-indigo-700 text-2xl font-bold text-white hover:bg-indigo-800 focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-indigo-800 disabled:bg-slate-500">
+              Continue
             </button>
-            {codeError && (
-              <p role="alert" className="mt-3 text-sm font-semibold text-rose-700">
-                {codeError}
-              </p>
-            )}
           </form>
+        ) : choices && students.length ? (
+          <>
+            <p role="alert" className="my-4 min-h-8 text-2xl font-bold text-rose-800">{error}</p>
+            <div className="flex flex-wrap justify-center gap-4 sm:gap-6">
+              {choices.map((avatarUrl, index) => (
+                <button key={avatarUrl} type="button" onClick={() => choose(avatarUrl)}
+                  className={`${pictureColors[index % pictureColors.length]} flex min-h-44 w-[calc(50%-0.5rem)] flex-col items-center justify-center gap-4 rounded-3xl border-4 p-3 text-2xl font-extrabold text-indigo-950 shadow-[0_6px_0_#c7d2fe] hover:border-indigo-500 focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-indigo-800 active:translate-y-1 active:bg-indigo-200 active:shadow-none sm:w-56`}>
+                  <span role="img" aria-label={/^(https?:\/\/|\/)/.test(avatarUrl) ? `Picture ${index + 1}` : avatarUrl}>
+                    <StudentAvatarVisual avatarUrl={avatarUrl} name="" sizeClass="text-7xl" />
+                  </span>
+                </button>
+              ))}
+            </div>
+            <button type="button" className="mt-8 min-h-16 rounded-2xl border-2 border-indigo-600 px-10 text-xl font-bold text-indigo-900 hover:bg-indigo-50 focus-visible:outline-4 focus-visible:outline-indigo-800"
+              onClick={() => {
+                setChoices(null);
+                setError('');
+                requestAnimationFrame(() => input.current?.focus());
+              }}>
+              ← Back
+            </button>
+          </>
         ) : (
-          students.length === 0 ? (
-            <div className="mx-auto max-w-xl rounded-2xl border-2 border-dashed border-indigo-200 bg-indigo-50 p-6">
-              <p className="text-lg font-bold text-slate-800">
-                No picture profiles are registered yet.
-              </p>
-              <p className="mt-2 text-base text-slate-600">
-                Create a student account using your teacher ID, then return
-                here to choose your picture.
-              </p>
-              <Link
-                href="/student/account"
-                className="mt-5 inline-flex min-h-12 items-center justify-center rounded-xl bg-indigo-600 px-5 py-3 font-bold text-white hover:bg-indigo-700"
-              >
-                Go to student account
-              </Link>
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 sm:gap-5">
-              {students.map((student) => {
-                const isSelected = student.id === activeStudentId;
-                return (
-                  <button
-                    key={student.id}
-                    type="button"
-                    onClick={() => onSelect(student)}
-                    className={`min-h-40 rounded-3xl border-4 p-5 flex flex-col items-center justify-center gap-3 transition cursor-pointer active:translate-y-1 active:shadow-none ${
-                      isSelected
-                        ? 'bg-indigo-100 border-indigo-500 shadow-[0_8px_0_0_#6366f1]'
-                        : 'bg-slate-50 border-slate-300 hover:bg-indigo-50 hover:border-indigo-400 shadow-[0_8px_0_0_#cbd5e1]'
-                    }`}
-                    aria-label={`Select student ${student.name}, ${student.totalStars} stars`}
-                  >
-                    <StudentAvatarVisual
-                      avatarUrl={student.avatarUrl}
-                      name={student.name}
-                      sizeClass="text-6xl"
-                    />
-                    <span className="text-2xl font-extrabold text-slate-900">
-                      {student.name}
-                    </span>
-                    <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-amber-100 border border-amber-300 text-amber-900 font-bold text-sm">
-                      ⭐ {student.totalStars}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )
+          <div className="mt-6 rounded-2xl bg-indigo-50 p-6">
+            {!problem && <p role="status" className="text-xl font-bold text-slate-800">No pictures yet. Ask your teacher for help.</p>}
+            <Link href="/" className="mt-5 inline-flex min-h-14 items-center rounded-xl bg-indigo-700 px-6 font-bold text-white focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-indigo-800">
+              Back to Home
+            </Link>
+          </div>
         )}
       </div>
     </section>
@@ -966,45 +769,18 @@ function StudentAvatarPicker({
 function ActivityMenu({
   student,
   activities,
-  activitySource,
   onStartActivity,
   onLoadSampleQuestions,
-  onClearLocalActivities,
   onReloadActivities,
-  localQueue,
   hasConfiguredAssignments,
 }: {
   student: Student;
   activities: Activity[];
-  activitySource: ActivitySource;
   onStartActivity: (activity: Activity) => void;
   onLoadSampleQuestions: () => void;
-  onClearLocalActivities: () => void;
   onReloadActivities: () => void;
-  localQueue: ActivityResult[];
   hasConfiguredAssignments: boolean;
 }) {
-  const [showLogs, setShowLogs] = useState(false);
-  const [syncInfo, setSyncInfo] = useState('');
-  const [syncing, setSyncing] = useState(false);
-  useEffect(() => {
-    const feedback = (e: Event) => setSyncInfo((e as CustomEvent<string>).detail);
-    window.addEventListener('ppdk-sync', feedback);
-    return () => window.removeEventListener('ppdk-sync', feedback);
-  }, []);
-
-  async function retryResults() {
-    setSyncing(true);
-    try {
-      const count = await dataModule.syncPendingRecords();
-      setSyncInfo(count ? `${count} confirmed by Firestore.` : 'No pending results.');
-    } catch (error) {
-      setSyncInfo(error instanceof Error ? error.message : 'Sync failed. Please retry.');
-    } finally {
-      setSyncing(false);
-    }
-  }
-
   return (
     <section
       aria-labelledby="activity-menu-title"
@@ -1039,10 +815,11 @@ function ActivityMenu({
           <p className="text-base sm:text-lg font-medium text-slate-600 max-w-md">
             {hasConfiguredAssignments
               ? 'Your teacher has not picked any games for you yet. Ask your teacher to choose one.'
+              : cloudEnabled ? 'Ask your teacher for help.'
               : 'No activities are available yet. You can load sample questions to try the game templates.'}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3 mt-2">
-            {!hasConfiguredAssignments && (
+            {!hasConfiguredAssignments && !cloudEnabled && (
               <button
                 type="button"
                 onClick={onLoadSampleQuestions}
@@ -1116,90 +893,6 @@ function ActivityMenu({
         </div>
       )}
 
-      {/* Collapsible demo inspector: offline PENDING queue + activity source controls */}
-      <div className="mt-8 flex flex-col items-center">
-        <button
-          type="button"
-          onClick={() => setShowLogs((prev) => !prev)}
-          className="min-h-12 px-4 rounded-xl text-xs font-bold text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 transition cursor-pointer"
-        >
-          {showLogs ? 'Hide' : 'View'} Offline Queue &amp; Data Source (
-          {localQueue.length})
-        </button>
-
-        {showLogs && (
-          <div className="mt-3 w-full max-w-3xl bg-white border-2 border-slate-200 rounded-2xl p-4 text-left shadow-sm space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
-              <p className="text-xs font-bold text-slate-600">
-                Activities Source:{' '}
-                <span className="text-slate-900">
-                  {activitySource === 'module'
-                    ? '@/lib/data'
-                    : activitySource === 'localStorage'
-                      ? `localStorage (${STORAGE_KEYS.activities})`
-                      : 'None (Empty State)'}
-                </span>
-              </p>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={onReloadActivities}
-                  className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer"
-                >
-                  Reload
-                </button>
-                {activitySource === 'localStorage' && (
-                  <button
-                    type="button"
-                    onClick={onClearLocalActivities}
-                    className="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-800 text-xs font-bold cursor-pointer"
-                  >
-                    Clear Sample Data
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div>
-              <p className="text-xs font-bold text-slate-500 uppercase tracking-wide mb-2">
-                Saved Local Results
-              </p>
-              <button className="mb-2 rounded-xl bg-indigo-800 px-4 py-3 font-bold text-white"
-                type="button" onClick={retryResults} disabled={syncing}>
-                {syncing ? 'Checking…' : 'Sync now'}
-              </button>
-              <p role="status" className="mb-3 text-sm">{syncInfo}</p>
-              {cachedLearner() && <LinkGoogleAccount />}
-              {localQueue.length === 0 ? (
-                <p className="text-sm text-slate-600">
-                  Complete an activity to see saved offline records here.
-                </p>
-              ) : (
-                <div className="max-h-56 overflow-y-auto space-y-2">
-                  {localQueue.slice(0, 6).map((rec) => (
-                    <div
-                      key={rec.recordId}
-                      className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs font-mono text-slate-800 flex flex-wrap items-center justify-between gap-2"
-                    >
-                      <div>
-                        <span className="font-bold">{rec.activityId}</span> ·{' '}
-                        <span>{rec.studentId}</span> ·{' '}
-                        <span>{rec.accuracy}%</span> ·{' '}
-                        <span>{rec.completionTimeSec}s</span> ·{' '}
-                        <span>{rec.attempts} tries</span> ·{' '}
-                        <span>{'⭐'.repeat(rec.starsEarned)}</span>
-                      </div>
-                      <span className="px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 font-bold">
-                        {rec.syncStatus}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
     </section>
   );
 }
@@ -1614,7 +1307,7 @@ function RewardPopupModal({
   onPlayAgain: () => void;
   onChooseAnother: () => void;
 }) {
-  const { result, activity, savedVia, totalRounds } = summary;
+  const { result, totalRounds } = summary;
   const heading =
     result.starsEarned === 3
       ? 'Superstar!'
@@ -1696,8 +1389,7 @@ function RewardPopupModal({
 
         <div className="mb-6 flex justify-center">
           <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold">
-            💾 {activity.title} saved ({result.syncStatus}) ·{' '}
-            {savedVia === 'module' ? 'saveResult()' : 'Offline Queue'}
+            ✓ Your work is saved!
           </span>
         </div>
 
@@ -1738,11 +1430,12 @@ export default function StudentPage() {
   const isOnline = useOnlineStatus();
 
   const [students, setStudents] = useState<Student[]>([]);
-  const [studentProfilesError, setStudentProfilesError] = useState('');
+  const [pictureProblem, setPictureProblem] = useState('');
+  const [ready, setReady] = useState(false);
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(
     null
   );
-  const [pictureLoginAttempt, setPictureLoginAttempt] = useState(0);
+  const [reload, setReload] = useState(0);
 
   // Template-driven activities loaded from `@/lib/data` or `localStorage`
   const [assignmentView, setAssignmentView] = useState<{
@@ -1751,8 +1444,6 @@ export default function StudentPage() {
     hasConfiguredAssignments: boolean;
     error: string;
   } | null>(null);
-  const [activitySource, setActivitySource] = useState<ActivitySource>('empty');
-  const [localQueue, setLocalQueue] = useState<ActivityResult[]>([]);
 
   // Active gameplay state
   const [activeActivity, setActiveActivity] = useState<Activity | null>(null);
@@ -1785,137 +1476,50 @@ export default function StudentPage() {
     }
   }, []);
 
-  const refreshActivities = useCallback(() => {
-    const learner = cachedLearner();
-    if (learner?.activities.length) {
-      setActivitySource('module');
-      return;
-    }
-    const loaded = loadTeacherActivities();
-    setActivitySource(loaded.source);
-  }, []);
-
-  const refreshStudents = useCallback(() => {
-    const loadedStudents = loadStudentsFromDataLayer();
-    setStudents(loadedStudents);
-    setSelectedStudentId((currentId) =>
-      currentId && loadedStudents.some((s) => s.id === currentId)
-        ? currentId
-        : null
-    );
-  }, []);
-
-  // Hydrate students, activities, offline queue, and star totals on client mount
+  // Picture selection is local. Never restore a previous learner or carry staff access into play.
   useEffect(() => {
     let cancelled = false;
-    let stop: (() => void) | undefined;
-    const rafId = window.requestAnimationFrame(async () => {
+    let signedOut = false;
+    let warning = '';
+    const refresh = () => {
+      if (!signedOut || cancelled) return;
       try {
-        await restoreLearner();
-      } catch (error) {
-        if (cancelled) return;
-        await logout().catch(() => {});
-        setStudentProfilesError(signInMessage(error));
-        return;
-      }
-      if (cancelled) return;
-      stop = dataModule.watchQueue();
-      window.addEventListener('storage', handleStorageChange);
-      refreshActivities();
-      try { setLocalQueue(readLocalQueue()); }
-      catch { setStudentProfilesError('Cannot read saved work. Please ask a teacher.'); return; }
-
-      const savedStars = readStudentStarTotals();
-      try {
-        const learner = cachedLearner();
-        const authorizedStudents = learner ? [learner.student] : readAuthorizedStudents();
-        if (learner) setSelectedStudentId(learner.student.id);
-        setStudents(
-          authorizedStudents.map((student) => ({
-            ...student,
-            totalStars:
-              typeof savedStars[student.id] === 'number'
-                ? savedStars[student.id]
-                : student.totalStars,
-          }))
-        );
-        const accountLoginStudentId = window.localStorage.getItem(
-          'ppdk_student_account_login_id'
-        );
-        if (
-          accountLoginStudentId &&
-          authorizedStudents.some(
-            (student) => student.id === accountLoginStudentId
-          )
-        ) {
-          setSelectedStudentId(accountLoginStudentId);
-        }
-        window.localStorage.removeItem('ppdk_student_account_login_id');
-        setStudentProfilesError('');
-      } catch (error) {
-        setStudentProfilesError(
-          error instanceof Error
-            ? error.message
-            : 'Unable to load authorized student profiles.'
-        );
-      }
-    });
-
-    // Sync updates if Admin or Teacher updates records in another tab
-    const handleStorageChange = (event: StorageEvent) => {
-      if (event.key === STORAGE_KEYS.activities) {
-        refreshActivities();
-      } else if (event.key === STORAGE_KEYS.resultsQueue) {
-        try {
-          setLocalQueue(readLocalQueue());
-        } catch {
-          setStudentProfilesError('Unable to read saved results. Ask a teacher.');
-        }
-      } else if (event.key === STORAGE_KEYS.studentStars) {
-        const savedStars = readStudentStarTotals();
-        setStudents((currentStudents) =>
-          currentStudents.map((student) => {
-            const score = savedStars[student.id];
-            return typeof score === 'number' &&
-              Number.isSafeInteger(score) &&
-              score >= 0
-              ? { ...student, totalStars: score }
-              : student;
-          })
-        );
-      } else if (
-        event.key === AUTHORIZED_STUDENTS_STORAGE_KEY &&
-        !cachedLearner()
-      ) {
-        try {
-          const savedStars = readStudentStarTotals();
-          setStudents(
-            readAuthorizedStudents().map((student) => ({
-              ...student,
-              totalStars:
-                typeof savedStars[student.id] === 'number'
-                  ? savedStars[student.id]
-                  : student.totalStars,
-            }))
-          );
-          setStudentProfilesError('');
-        } catch (error) {
-          setStudentProfilesError(
-            error instanceof Error
-              ? error.message
-              : 'Unable to load authorized student profiles.'
-          );
-        }
+        const missing = cloudEnabled && !readDeviceRoster();
+        setStudents(pictureStudents());
+        setPictureProblem(missing ? 'Your teacher needs to set up pictures on this device.' : warning);
+      } catch {
+        setStudents([]);
+        setPictureProblem('Saved pictures could not be opened. Ask your teacher to save them again.');
       }
     };
+    const frame = requestAnimationFrame(async () => {
+      try {
+        await refreshBeforeSignOut();
+      } catch (error) {
+        warning = error instanceof Error && 'code' in error && error.code === 'permission-denied'
+          ? 'Permission to refresh pictures was denied. Ask your teacher for help.'
+          : 'Could not update pictures. Using saved pictures.';
+      }
+      try {
+        await logout();
+        signedOut = true;
+        refresh();
+      } catch {
+        if (!cancelled) {
+          setStudents([]);
+          setPictureProblem('Could not finish signing out. Ask your teacher for help.');
+        }
+      }
+      if (!cancelled) setReady(true);
+    });
+    const unsubscribe = subscribeToTeacherDashboard(refresh);
     return () => {
       cancelled = true;
-      window.cancelAnimationFrame(rafId);
-      stop?.();
-      window.removeEventListener('storage', handleStorageChange);
+      cancelAnimationFrame(frame);
+      unsubscribe();
       clearPendingTimer();
     };
-  }, [clearPendingTimer, refreshActivities, refreshStudents]);
+  }, [clearPendingTimer]);
 
   const selectedStudent = useMemo(
     () => students.find((s) => s.id === selectedStudentId) ?? null,
@@ -1926,11 +1530,7 @@ export default function StudentPage() {
     if (!selectedStudentId) return;
     const refreshAssignments = () => {
       try {
-        const learner = cachedLearner();
-        const availableActivities =
-          learner?.student.id === selectedStudentId
-            ? learner.activities
-            : undefined;
+        const availableActivities = readDeviceRoster()?.activities;
         const selection = getStudentActivities(
           selectedStudentId,
           availableActivities
@@ -1941,15 +1541,12 @@ export default function StudentPage() {
           hasConfiguredAssignments: selection.hasConfiguredAssignments,
           error: '',
         });
-      } catch (error) {
+      } catch {
         setAssignmentView({
           studentId: selectedStudentId,
           activities: [],
           hasConfiguredAssignments: true,
-          error:
-            error instanceof Error
-              ? error.message
-              : 'Unable to load assigned activities.',
+          error: 'Ask your teacher for help.',
         });
       }
     };
@@ -1960,7 +1557,7 @@ export default function StudentPage() {
       window.cancelAnimationFrame(frameId);
       unsubscribe();
     };
-  }, [selectedStudentId]);
+  }, [selectedStudentId, reload]);
 
   useEffect(() => {
     if (
@@ -1999,37 +1596,18 @@ export default function StudentPage() {
       ? assignmentView.hasConfiguredAssignments
       : false;
 
-  const pendingCount = useMemo(
-    () => localQueue.filter((item) => item.syncStatus === 'PENDING').length,
-    [localQueue]
-  );
-
   const currentRound = rounds[currentRoundIndex] ?? null;
 
   const handleLoadSampleQuestions = useCallback(() => {
     playFeedbackTone('tap', soundEnabled);
     writeActivitiesToLocalStorage(DEMO_SAMPLE_ACTIVITIES);
-    setActivitySource('localStorage');
+    setReload(n => n + 1);
   }, [soundEnabled]);
-
-  const handleClearLocalActivities = useCallback(() => {
-    try {
-      window.localStorage.removeItem(STORAGE_KEYS.activities);
-    } catch {
-      // Ignore storage errors
-    }
-    refreshActivities();
-  }, [refreshActivities]);
 
   const handleSelectStudent = useCallback(
     (student: Student) => {
       playFeedbackTone('tap', soundEnabled);
       setSelectedStudentId(student.id);
-      try {
-        window.localStorage.setItem(STORAGE_KEYS.selectedStudentId, student.id);
-      } catch {
-        // Ignore storage errors
-      }
       speakPrompt(`Hello ${student.name}! Pick a game to play.`, soundEnabled);
     },
     [soundEnabled]
@@ -2044,35 +1622,24 @@ export default function StudentPage() {
     setTriedWrongIds([]);
     setIsRoundLocked(false);
     setSelectedStudentId(null);
-    setPictureLoginAttempt((attempt) => attempt + 1);
-    try {
-      window.localStorage.removeItem(STORAGE_KEYS.selectedStudentId);
-    } catch {
-      // Ignore storage errors
-    }
-  }, [clearPendingTimer]);
-
-  const handleLogout = useCallback(() => {
-    clearPendingTimer();
-    setActiveActivity(null);
-    setRounds([]);
+    setAssignmentView(null);
     setCurrentRoundIndex(0);
-    setSessionSummary(null);
-    setFeedback(INITIAL_FEEDBACK);
-    setTriedWrongIds([]);
-    setIsRoundLocked(false);
-    setSelectedStudentId(null);
     setAttempts(0);
     setCorrectCount(0);
-    try {
-      window.localStorage.removeItem(STORAGE_KEYS.selectedStudentId);
-      window.localStorage.removeItem('ppdk_student_account_login_id');
-    } catch {
-      // Session state is cleared in memory even if browser storage is unavailable.
-    }
-    void logout().catch(() => {});
-    router.push('/');
-  }, [clearPendingTimer, router]);
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  }, [clearPendingTimer]);
+
+  useEffect(() => {
+    if (!selectedStudentId || selectedStudent) return;
+    clearPendingTimer();
+    const frame = requestAnimationFrame(handleSwitchStudent);
+    return () => cancelAnimationFrame(frame);
+  }, [selectedStudentId, selectedStudent, clearPendingTimer, handleSwitchStudent]);
+
+  const handleLogout = useCallback(() => {
+    if (selectedStudentId) handleSwitchStudent();
+    else router.replace('/');
+  }, [handleSwitchStudent, router, selectedStudentId]);
 
   const handleBackToMenu = useCallback(() => {
     clearPendingTimer();
@@ -2214,9 +1781,12 @@ export default function StudentPage() {
           createdAt: new Date().toISOString(),
         };
 
-        const savedVia = 'module';
         try {
-          if (!dataModule.saveResult(result)) return;
+          if (!pictureStudents().some(s => s.id === result.studentId)) {
+            handleSwitchStudent();
+            return;
+          }
+          if (!dataModule.saveResult(result, 'local')) return;
         } catch {
           setCorrectCount(correctCount);
           setAttempts(attempts);
@@ -2226,13 +1796,12 @@ export default function StudentPage() {
           return;
         }
 
-        setLocalQueue((prev) => [
-          result,
-          ...prev.filter((item) => item.recordId !== result.recordId),
-        ]);
-
         const updatedStars = selectedStudent.totalStars + starsEarned;
-        writeStudentStarTotal(selectedStudent.id, updatedStars);
+        try {
+          dataModule.setStudentStarTotal(selectedStudent.id, updatedStars);
+        } catch {
+          // The saved result still contains the earned stars.
+        }
         setStudents((prev) =>
           prev.map((stu) =>
             stu.id === selectedStudent.id
@@ -2253,7 +1822,6 @@ export default function StudentPage() {
           activity: activeActivity,
           correctCount: nextCorrect,
           totalRounds: rounds.length,
-          savedVia,
         });
       }, 900);
     },
@@ -2264,6 +1832,7 @@ export default function StudentPage() {
       correctCount,
       currentRound,
       currentRoundIndex,
+      handleSwitchStudent,
       isRoundLocked,
       rounds,
       selectedStudent,
@@ -2309,22 +1878,13 @@ export default function StudentPage() {
         soundEnabled={soundEnabled}
         onToggleSound={handleToggleSound}
         isOnline={isOnline}
-        pendingCount={pendingCount}
       />
 
       <main className="flex-1 flex flex-col">
-        {studentProfilesError && !selectedStudent && (
-          <p role="alert" className="mx-auto mt-4 w-full max-w-4xl rounded-xl bg-rose-50 p-4 text-rose-800">
-            {studentProfilesError}
-          </p>
-        )}
-        {!selectedStudent ? (
-          <StudentAvatarPicker
-            key={pictureLoginAttempt}
-            students={students}
-            activeStudentId={selectedStudentId}
-            onSelect={handleSelectStudent}
-          />
+        {!ready ? (
+          <p role="status" className="m-auto p-8 text-xl">Loading pictures…</p>
+        ) : !selectedStudent ? (
+          <StudentAvatarPicker key={JSON.stringify(students.map(s => [s.id, s.avatarUrl, s.name]))} problem={pictureProblem} students={students} onSelect={handleSelectStudent} />
         ) : !activeActivity || !currentRound ? (
           <>
             {assignmentView?.studentId !== selectedStudent.id ? (
@@ -2339,14 +1899,9 @@ export default function StudentPage() {
               <ActivityMenu
                 student={selectedStudent}
                 activities={assignedActivities}
-                activitySource={activitySource}
                 onStartActivity={handleStartActivity}
                 onLoadSampleQuestions={handleLoadSampleQuestions}
-                onClearLocalActivities={handleClearLocalActivities}
-                onReloadActivities={refreshActivities}
-                localQueue={localQueue.filter(
-                  (row) => row.studentId === selectedStudent.id
-                )}
+                onReloadActivities={() => setReload(n => n + 1)}
                 hasConfiguredAssignments={hasConfiguredAssignments}
               />
             )}
@@ -2405,11 +1960,9 @@ export default function StudentPage() {
         )}
       </main>
 
-      {sessionSummary && (
+      {selectedStudent && sessionSummary && (
         <RewardPopupModal
-          summary={{ ...sessionSummary, result: localQueue.find(
-            row => row.recordId === sessionSummary.result.recordId
-          ) ?? sessionSummary.result }}
+          summary={sessionSummary}
           onPlayAgain={() => handleStartActivity(sessionSummary.activity)}
           onChooseAnother={handleBackToMenu}
         />

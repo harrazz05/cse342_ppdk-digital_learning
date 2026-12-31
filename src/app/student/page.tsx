@@ -11,6 +11,8 @@ import {
   useSyncExternalStore,
   type FormEvent,
 } from 'react';
+import { cachedLearner } from '@/lib/firestore';
+import { logout } from '@/lib/firebase';
 import * as dataModule from '@/lib/data';
 import type { ActivityResult, Domain, Student } from '@/lib/data';
 import {
@@ -485,47 +487,8 @@ function loadTeacherActivities(): {
 }
 
 function readLocalQueue(): ActivityResult[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEYS.resultsQueue);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as ActivityResult[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-/**
- * Clean adapter for `@/lib/data`'s `saveResult()`.
- * Uses `saveResult()` once teammates implement it; otherwise queues the
- * `PENDING` result safely in `localStorage`.
- */
-function persistActivityResult(
-  result: ActivityResult
-): 'module' | 'localStorage' {
-  const maybeSave = (
-    dataModule as { saveResult?: (record: ActivityResult) => void }
-  ).saveResult;
-
-  if (typeof maybeSave === 'function') {
-    maybeSave(result);
-    return 'module';
-  }
-
-  if (typeof window !== 'undefined') {
-    try {
-      const existing = readLocalQueue();
-      const deduped = existing.filter((r) => r.recordId !== result.recordId);
-      window.localStorage.setItem(
-        STORAGE_KEYS.resultsQueue,
-        JSON.stringify([result, ...deduped])
-      );
-    } catch {
-      // Safe no-op on storage errors
-    }
-  }
-  return 'localStorage';
+  const learner = cachedLearner();
+  return learner ? dataModule.getResultsByStudentId(learner.student.id) : dataModule.getResults();
 }
 
 function readStudentStarTotals(): Record<string, number> {
@@ -1015,6 +978,25 @@ function ActivityMenu({
   localQueue: ActivityResult[];
 }) {
   const [showLogs, setShowLogs] = useState(false);
+  const [syncInfo, setSyncInfo] = useState('');
+  const [syncing, setSyncing] = useState(false);
+  useEffect(() => {
+    const feedback = (e: Event) => setSyncInfo((e as CustomEvent<string>).detail);
+    window.addEventListener('ppdk-sync', feedback);
+    return () => window.removeEventListener('ppdk-sync', feedback);
+  }, []);
+
+  async function retryResults() {
+    setSyncing(true);
+    try {
+      const count = await dataModule.syncPendingRecords();
+      setSyncInfo(count ? `${count} confirmed by Firestore.` : 'No pending results.');
+    } catch (error) {
+      setSyncInfo(error instanceof Error ? error.message : 'Sync failed. Please retry.');
+    } finally {
+      setSyncing(false);
+    }
+  }
 
   return (
     <section
@@ -1170,8 +1152,13 @@ function ActivityMenu({
 
             <div>
               <p className="text-xs font-bold text-slate-500 uppercase tracking-wide mb-2">
-                Saved Local Results (syncStatus: PENDING)
+                Saved Local Results
               </p>
+              <button className="mb-2 rounded-xl bg-indigo-800 px-4 py-3 font-bold text-white"
+                type="button" onClick={retryResults} disabled={syncing}>
+                {syncing ? 'Checking…' : 'Sync now'}
+              </button>
+              <p role="status" className="mb-3 text-sm">{syncInfo}</p>
               {localQueue.length === 0 ? (
                 <p className="text-sm text-slate-600">
                   Complete an activity to see saved offline records here.
@@ -1782,6 +1769,12 @@ export default function StudentPage() {
   }, []);
 
   const refreshActivities = useCallback(() => {
+    const learner = cachedLearner();
+    if (learner?.activities.length) {
+      setActivities(learner.activities);
+      setActivitySource('module');
+      return;
+    }
     const loaded = loadTeacherActivities();
     setActivities(loaded.activities);
     setActivitySource(loaded.source);
@@ -1801,11 +1794,14 @@ export default function StudentPage() {
   useEffect(() => {
     const rafId = window.requestAnimationFrame(() => {
       refreshActivities();
-      setLocalQueue(readLocalQueue());
+      try { setLocalQueue(readLocalQueue()); }
+      catch { setStudentProfilesError('Cannot read saved work. Please ask a teacher.'); return; }
 
       const savedStars = readStudentStarTotals();
       try {
-        const authorizedStudents = readAuthorizedStudents();
+        const learner = cachedLearner();
+        const authorizedStudents = learner ? [learner.student] : readAuthorizedStudents();
+        if (learner) setSelectedStudentId(learner.student.id);
         setStudents(
           authorizedStudents.map((student) => ({
             ...student,
@@ -1842,8 +1838,9 @@ export default function StudentPage() {
       if (event.key === STORAGE_KEYS.activities) {
         refreshActivities();
       } else if (event.key === STORAGE_KEYS.resultsQueue) {
-        setLocalQueue(readLocalQueue());
-      } else if (event.key === AUTHORIZED_STUDENTS_STORAGE_KEY) {
+        try { setLocalQueue(readLocalQueue()); }
+        catch { setStudentProfilesError('Unable to read saved results. Ask a teacher.'); }
+      } else if (event.key === AUTHORIZED_STUDENTS_STORAGE_KEY && !cachedLearner()) {
         try {
           const savedStars = readStudentStarTotals();
           setStudents(
@@ -1865,10 +1862,12 @@ export default function StudentPage() {
         }
       }
     };
+    const stop = dataModule.watchQueue();
     window.addEventListener('storage', handleStorageChange);
 
     return () => {
       window.cancelAnimationFrame(rafId);
+      stop();
       window.removeEventListener('storage', handleStorageChange);
       clearPendingTimer();
     };
@@ -1951,6 +1950,7 @@ export default function StudentPage() {
     } catch {
       // Session state is cleared in memory even if browser storage is unavailable.
     }
+    void logout().catch(() => {});
     router.push('/');
   }, [clearPendingTimer, router]);
 
@@ -2100,7 +2100,17 @@ export default function StudentPage() {
           createdAt: new Date().toISOString(),
         };
 
-        const savedVia = persistActivityResult(result);
+        const savedVia = 'module';
+        try {
+          if (!dataModule.saveResult(result)) return;
+        } catch {
+          setCorrectCount(correctCount);
+          setAttempts(attempts);
+          setFeedback({ status: 'wrong', message: 'Unable to save. Ask a teacher and try again.',
+            selectedId: null, evalTimeMs: null });
+          setIsRoundLocked(false);
+          return;
+        }
 
         setLocalQueue((prev) => [
           result,
@@ -2210,7 +2220,7 @@ export default function StudentPage() {
             onLoadSampleQuestions={handleLoadSampleQuestions}
             onClearLocalActivities={handleClearLocalActivities}
             onReloadActivities={refreshActivities}
-            localQueue={localQueue}
+            localQueue={localQueue.filter(row => row.studentId === selectedStudent.id)}
           />
         ) : (
           <section
@@ -2268,7 +2278,9 @@ export default function StudentPage() {
 
       {sessionSummary && (
         <RewardPopupModal
-          summary={sessionSummary}
+          summary={{ ...sessionSummary, result: localQueue.find(
+            row => row.recordId === sessionSummary.result.recordId
+          ) ?? sessionSummary.result }}
           onPlayAgain={() => handleStartActivity(sessionSummary.activity)}
           onChooseAnother={handleBackToMenu}
         />

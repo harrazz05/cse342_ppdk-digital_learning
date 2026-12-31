@@ -24,14 +24,14 @@ src/
 ├── app/
 │   ├── page.tsx          # Home / Role Picker (/, routes to Student, Teacher, Admin)
 │   ├── student/page.tsx  # Picture login, activities, and star reward popup
-│   ├── student/account/page.tsx # Password sign-in and teacher-code signup
+│   ├── student/account/page.tsx # Redirect old login bookmarks to the picker
 │   ├── teacher/page.tsx  # Teacher dashboard route
 │   ├── teacher/teacher-dashboard.tsx # Progress, assignments, rewards, and reports
 │   └── admin/page.tsx    # Student profile management, seed/reset data & QA
 └── lib/
     ├── data.ts           # Shared TypeScript interfaces and offline save/sync
     ├── demo-staff-accounts.ts # Fictional teacher/admin email accounts for the prototype
-    ├── student-accounts.ts # Browser-local student accounts
+    ├── student-accounts.ts # Legacy account cleanup during staff removal
     ├── student-profiles.ts # Browser-local picture-login profiles
     └── teacher-dashboard-data.ts # Local data adapter for teacher dashboard views
 ```
@@ -45,7 +45,7 @@ src/
 * **How it works:**
   * Defines shared TypeScript interfaces (`Student`, `Activity`, `ActivityResult`) so every teammate uses the exact same field names and data types.
   * Holds mock seed data and helper functions (`getStudents()`, `saveResult()`, `syncPendingRecords()`, `addStudent()`).
-  * Implements **offline-first saving**: when a student finishes an activity, the result is written to `localStorage` with `syncStatus: 'PENDING'`. When connectivity is available or sync is triggered, records transition to `syncStatus: 'SYNCED'`.
+  * Implements **offline-first saving**: when a student finishes an activity, the result is written to `localStorage` with `syncStatus: 'PENDING'`. After an administrator runs sync and Firestore confirms the upload, picture-session records transition to `syncStatus: 'SYNCED'`.
   * `src/app/page.tsx` renders the landing screen where users choose their role (**Student**, **Teacher**, or **Admin**).
   * Teacher and administrator demo emails are assigned explicit roles in `src/lib/demo-staff-accounts.ts`.
 
@@ -55,10 +55,10 @@ Local demo passwords have been removed from this document and the interface. Use
 
 * **Role:** Child-friendly sign-in and positive reinforcement.
 * **How it works:**
-  * Offers students both username/password sign-in and **picture-based avatar login**.
-  * New student accounts require a teacher ID. A valid ID creates the account and authorizes its picture-login profile.
-  * Picture login accepts a teacher or administrator ID before showing registered student pictures.
-  * Demo accounts and profiles use browser `localStorage`; this prototype does not provide production authentication or secure authorization.
+  * **Student → Picture Login → Tap Your Picture!** opens games without typing. Old account bookmarks redirect here. The picker clears previous account selections and signs out of Firebase before showing first names and avatars.
+  * **Prepare each browser online** as Administrator or in Teacher → Student profiles. Open **Set up Picture Login on this device**, select active learners, click **Save pictures**, then sign out. Choose distinct avatars. Refresh cloud data after profile changes on every device. An offline device cannot discover remote revocations.
+  * The project-specific picture list stores selected IDs, first names, avatars, starting stars and available activities. Assignments and reward totals stay local by ID. With Firebase disabled the prototype uses locally authorized profiles. Use fictional data only.
+  * Keep the student page loaded before going offline. Picture choice grants no Firebase permissions. After reconnecting, sign in as Administrator on the same browser and review **Sync & QA → Run sync**. Confirm the pending count and server records before clearing any browser data.
   * Maintains the active `selectedStudent` state throughout the learning session.
   * Triggers a celebratory **Star Reward Popup** upon completing an activity, displaying 1–3 earned stars based on accuracy and offering quick buttons to replay or choose another activity.
 
@@ -136,7 +136,7 @@ Run `npm run test:quality`. It checks that an offline result stays `PENDING`, re
 
 For a browser check, use DevTools Network → Offline, complete an activity, reload, and inspect **View Offline Queue & Data Source**. The result should remain `PENDING`; reconnecting changes it to `SYNCED` through the existing simulated sync.
 
-**Screenshot:** the test output with the passing test, plus the student offline queue showing the saved `PENDING` result. Sync remains a local simulation, not a server upload.
+**Screenshot:** the test output with the passing test, plus the administrator queue showing the saved `PENDING` result. Use the Firebase emulator to test server confirmation.
 
 ### Modifiability — data-driven within existing formats
 
@@ -152,7 +152,7 @@ Import shared types and helpers from `@/lib/data`. Coordinate edits to the Stude
 
 ## Google sign-in and account linking
 
-The same Firebase project supports password and Google sign-in for all three roles. No new npm package, API secret, database, role collection or Firestore rule is required. Leave the existing public web config in the Git-ignored `.env.local`. Restart Next.js after changing environment variables.
+The same Firebase project supports password and Google sign-in for teachers and administrators. No new npm package, API secret, database, role collection or Firestore rule is required. Leave the existing public web config in the Git-ignored `.env.local`. Restart Next.js after changing environment variables.
 
 ### Project owner setup
 
@@ -160,19 +160,18 @@ The same Firebase project supports password and Google sign-in for all three rol
 2. In **Authentication → Settings → Authorized domains**, add the exact host you use, such as `localhost` or `127.0.0.1` for development and your actual production hostname for deployment. Omit the scheme, path and port. Use HTTPS on a deployed site. Approve only hosts you control. Use the Firebase web app's original authDomain unless the team configured a custom authentication domain.
 3. For a **new** user, select the intended role on Home and choose **Continue with Google**. Use a test account you control. The first successful Google authentication creates a Firebase Authentication entry. The app rejects access and signs out if the role document is missing. This is expected.
 4. In **Authentication → Users**, locate that entry and copy the exact **User UID**. Verify the person's identity and assigned role out of band. In **Firestore Database → Data → users**, create a document using that UID as its ID. Use string fields as below. Never create a role just because someone requested it on the login page.
-5. For a student, check that the matching document already exists under `students`, is active and belongs to this learner. Use its exact ID. Avoid linking different people to one profile. Sign in again with the assigned role. If the Google consent screen is restricted to test users, the Google Cloud project owner must allow the test account.
+5. Sign in again with the assigned role. If the Google consent screen is restricted to test users, the Google Cloud project owner must allow the test account.
 
 | Selected role | Example fields in users/{UID} | Destination |
 |---|---|---|
 | Administrator | `{"role":"admin"}` | /admin |
 | Teacher | `{"role":"teacher"}` | /teacher |
-| Student | `{"role":"student","studentId":"stu-01"}` | /student |
 
 ### Existing password users
 
-Sign in **first with the existing Firebase password**. Within two minutes, use **Link Google account** in the staff bar or, for a linked student, in **View Offline Queue & Data Source** on the activity menu. Confirm and select only your own Google account. Sign out and use **Continue with Google**. Verify that the UID, role, profile ID and results are unchanged. A refresh or expired linking window requires a fresh password login.
+Sign in **first with the existing Firebase password**. Within two minutes, use **Link Google account** in the staff bar. Confirm and select only your own Google account. Sign out and use **Continue with Google**. Verify that the UID, role, profile ID and results are unchanged. A refresh or expired linking window requires a fresh password login.
 
-Firebase can recognise the same address differently depending on provider trust and project settings. Google-hosted addresses may not produce an account conflict. The application never searches by email to merge data. If a credential belongs to another UID, stop and ask the project owner to review both identities. Do not delete either user or copy privileges. Picture codes and local usernames remain local and cannot be used to link Google.
+Firebase can recognise the same address differently depending on provider trust and project settings. Google-hosted addresses may not produce an account conflict. The application never searches by email to merge data. If a credential belongs to another UID, stop and ask the project owner to review both identities. Do not delete either user or copy privileges. Picture login has no Google linking controls.
 
 ### Verification checklist
 
@@ -180,8 +179,8 @@ Use `node firebase-test.mjs` with the local emulators described below. Only the 
 
 | Cases | Manual check | Expected outcome |
 |---|---|---|
-| 1–3 | Sign in with each existing Firebase password. Also try local picture login. | Correct workspace or linked learner. Local picture login stays local. |
-| 4–6 | Sign in with each authorised Google account, on desktop and tablet. | One popup, correct workspace and only the linked student profile. |
+| 1–3 | Sign in with each existing Firebase password. Also try local picture login. | Correct staff workspace. Local picture login stays local. |
+| 4–6 | Sign in with each authorised Google account, on desktop and tablet. | One popup and correct staff workspace. |
 | 7–9 | Try an unregistered account, Teacher as Administrator and Student as Teacher. | Access denied, session cleared, no role document created. |
 | 10–11 | Close the popup, block popups and try offline. | Helpful message, no access, retry enabled. |
 | 12–13 | Refresh online, then sign out and revisit the protected URL. | Session restored only after verification. No protected data after logout. |
@@ -201,10 +200,10 @@ Use fictional profiles on a dedicated test browser. The project runs in local mo
 2. Under **Project settings → General → Your apps**, reuse the team's web app or choose **Add app → Web** (the angle-brackets icon). Give it a nickname, skip Hosting and choose **Register app**. Select **Config** in the SDK setup section. [Firebase web setup](https://firebase.google.com/docs/web/setup)
 3. Open **Build → Firestore Database**. Use the existing default database if present. Otherwise choose **Create database → Standard edition → (default)**, native mode and **Production mode**. For USM, Singapore (`asia-southeast1`) is a nearby option. Confirm the location with the team before creating the database, since it cannot be changed in place. [Locations](https://firebase.google.com/docs/firestore/locations) and [quickstart](https://firebase.google.com/docs/firestore/quickstart)
 4. Open **Firestore Database → Rules**. For an empty dedicated project, paste the contents of [firestore.rules](firestore.rules), review and publish. On a shared project, have its owner integrate these paths with the existing policy. Remove any overlapping broad allow rule, which would defeat restrictions. Avoid replacing unrelated team rules. [Rule conditions](https://firebase.google.com/docs/firestore/security/rules-conditions)
-5. Open **Build → Authentication → Get started → Sign-in method → Email/Password**. Enable Email/Password and save. In **Users**, choose **Add user** three times for an administrator, a teacher and a fictional learner. Choose distinct private passwords, never reuse the historic demo credentials. Copy each **User UID**. [Email sign-in](https://firebase.google.com/docs/auth/web/password-auth)
+5. Open **Build → Authentication → Get started → Sign-in method → Email/Password**. Enable Email/Password and save. In **Users**, choose **Add user** twice for an administrator and a teacher. Choose distinct private passwords, never reuse the historic demo credentials. Copy each **User UID**. [Email sign-in](https://firebase.google.com/docs/auth/web/password-auth)
 6. Under **Firestore Database → Data → Start collection**, enter `users`. Use the administrator's exact Authentication UID as the document ID. Add a **string** field `role` with value `admin`. Save. Add another document using the teacher UID and role `teacher`. Do not use auto IDs. Only the trusted project owner provisions roles. No passwords belong in Firestore.
 7. Configure the local app below and sign in as Administrator. On a clean browser origin choose **Publish missing local profiles and activities** once. Inspect the local profiles first. This explicit action includes both local profile stores and activities, skips existing IDs and preserves deactivated profiles. It does not upload account credentials. Check that `students/stu-01` and five activities appear. Admin can also create a new learner. Copy its exact ID.
-8. Add the learner UID document under `users`. Set **string** fields `role` = `student` and `studentId` = the student document ID, for example `stu-01`. Sign out of Admin. Sign in through **Student → Username & password → Use linked Firebase account**. Use the Firebase email and password. A first cloud login needs connectivity. For local usernames uncheck the box. New teacher-code signup and picture login remain local.
+8. Use **Set up Picture Login on this device** to select the learners, save and sign out. No learner UID is required for this flow.
 9. Finish a question. Open **Data → activityResults** and compare the document ID and metrics with the device's record. Sign in as Teacher in a separate browser profile and choose **Refresh cloud data**. Staff have access to the single prototype classroom. Multiple schools would require separate membership rules and queries.
 
 ### Each developer's PowerShell setup
@@ -259,7 +258,7 @@ No assignments collection is needed for the current Teacher workspace. Results c
 ```text
 Student → saveResult → ppdk_result:<recordId> → PENDING
                    ↓
-  watchQueue / manual sync → verify Firebase identity and role
+  Administrator manual sync → verify Firebase identity and role
                    ↓
   transaction reads activityResults/<recordId>
     missing → create once        identical → acknowledge existing
@@ -268,7 +267,7 @@ Student → saveResult → ppdk_result:<recordId> → PENDING
   successful server response → local SYNCED → teacher refresh
 ```
 
-The synchronous journal writes each ID separately. The previous `ppdk_activity_results_queue` array is retained as a compatibility view, merged with that journal. Old SYNCED entries without a matching Firestore project acknowledgement are treated as pending. The old mock store is ignored. Use the original device and origin, publish missing fictional profiles and activities first, review the pending list under Admin → Sync & QA, then run sync. Linked learners automatically reconcile their own results. Admin import is explicit. Missing references, deactivated students and conflicting IDs require review. Keep backups and use a separate origin for emulator work. Never switch classroom projects against the same browser history without reviewing it.
+The synchronous journal writes each ID separately. The previous `ppdk_activity_results_queue` array is retained as a compatibility view, merged with that journal. Old SYNCED entries without a matching Firestore project acknowledgement are treated as pending. The old mock store is ignored. Use the original device and origin, publish missing fictional profiles and activities first, review the pending list under Admin → Sync & QA, then run sync. Picture sessions leave uploads to administrators. Missing references, deactivated students and conflicting IDs require review. Keep backups and use a separate origin for emulator work. Never switch classroom projects against the same browser history without reviewing it.
 
 Firestore Lite uses online [transactions](https://firebase.google.com/docs/firestore/manage-data/transactions). The app has one persistent queue. Successful commits and server-confirmed identical records qualify as acknowledgements. Retries do not calculate rewards. In-flight sync is shared, Web Locks serialize cooperating tabs when available and transactions resolve duplicate writes across devices. Automatic attempts use bounded exponential delays. Reconnect, refresh, later saves and manual sync provide further attempts. Local reset discards local queue entries, including pending work, without touching Firestore. Sync first.
 
@@ -322,7 +321,7 @@ The following results were obtained with the emulator suite, separate SDK client
 | TC23 | Read same result in independent SDK session | Authorised access | Second teacher client read the same ID | Pass |
 | TC24 | Initialise twice and republish after editing | No replacement | Original local collection and edited server value preserved | Pass |
 
-For TC17 sign in with a linked student, try an incorrect answer followed by the correct one in each format, finish every sorting item and compare the reward, saved ID and dashboard. For TC18 use a fictional profile, edit it, verify Teacher refresh, try the existing local staff/settings forms and audit export, then deactivate only the test profile. Confirm the old result remains. Repeat on two real browsers before assessment.
+For TC17 select a prepared picture, try an incorrect answer followed by the correct one in each format, finish every sorting item and compare the reward, saved ID and dashboard. For TC18 use a fictional profile, edit it, verify Teacher refresh, try the existing local staff/settings forms and audit export, then deactivate only the test profile. Confirm the old result remains. Repeat on two real browsers before assessment.
 
 ### Assignment 2 evidence
 
@@ -338,10 +337,10 @@ For TC17 sign in with a linked student, try an incorrect answer followed by the 
 
 ### Three-minute demonstration
 
-- **0:00–0:30** Open Firestore Data and show the four collections. Explain that the UID document links the student account to one profile. Avoid showing passwords.
-- **0:30–1:00** Sign in as that student and complete Find the Apple. Show one result in the queue inspector and the matching Firestore ID, time and stars.
+- **0:00–0:30** Open Firestore Data and show the four collections. Show the staff role and device picture setup. Avoid showing passwords.
+- **0:30–1:00** Sign out, tap a picture and complete Find the Apple. Show the earned stars.
 - **1:00–1:35** Load Count the Stars, then use Chrome DevTools → Network → Offline in that tab. Finish without refreshing. Under Application → Local Storage, inspect the queue and copy the pending record ID.
-- **1:35–2:05** Restore No throttling. Show the same ID changing to SYNCED and the corresponding server timestamp. Explain that the transaction acknowledgement permits the change.
+- **1:35–2:05** Restore No throttling. Sign in as Administrator and run sync in Sync & QA. Show the same ID changing to SYNCED and the corresponding server timestamp. Explain that the transaction acknowledgement permits the change.
 - **2:05–2:35** On a separate browser profile, sign in as Teacher and click Refresh cloud data. Compare the learner, activity, accuracy and earned stars.
 - **2:35–3:00** Click Sync now twice on the first device. Show that the document count and reward stay unchanged. Explain the local-only fallback, security boundaries and the difference between saving offline and reloading offline.
 
@@ -354,6 +353,6 @@ For TC17 sign in with a linked student, try an incorrect answer followed by the 
 5. **Why retain old records?** The earlier simulated status cannot establish a server commit. Reconciliation preserves history.
 6. **Can users cheat?** Rules restrict identity, structure and bounds. Trusted server-side grading would be needed for stronger score integrity.
 7. **Why are staff reports refreshed manually?** A deliberate read keeps the prototype simple and avoids a continuous live listener. Pagination is the next improvement.
-8. **Does a picture code authorise cloud access?** No. A linked Firebase account or an explicit authorised import is required.
+8. **Does a picture authorise cloud access?** No. A linked Firebase account or an explicit authorised import is required.
 9. **What happens to two tabs?** Each completion uses a separate key. Web Locks coordinate uploads where supported. Firestore transactions resolve retries.
 10. **Did you meet 100 ms?** That needs timing on a target tablet. Storage tests alone cannot establish interaction latency.

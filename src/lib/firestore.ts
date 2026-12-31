@@ -1,5 +1,5 @@
 import {
-  collection, doc, getDoc, getDocs, runTransaction, serverTimestamp, Timestamp,
+  collection, doc, getDoc, getDocs, query, where, runTransaction, serverTimestamp, Timestamp,
   type DocumentSnapshot,
 } from 'firebase/firestore/lite';
 import { destination, firebaseClient, identity, LoginError } from './firebase';
@@ -14,10 +14,12 @@ export type Classroom = { students: Profile[]; activities: Activity[]; results: 
 
 function profile(snapshot: DocumentSnapshot): Profile {
   const s = snapshot.data();
-  if (!s || !s.active || s.id !== snapshot.id || !Number.isInteger(s.revision) || !validStudent(s)) {
+  // Older Console-created profiles predate optimistic revision checks.
+  const revision = s?.revision === undefined ? 0 : s.revision;
+  if (s?.active !== true || s.id !== snapshot.id || !Number.isInteger(revision) || !validStudent(s)) {
     throw new Error('Invalid or inactive cloud student.');
   }
-  return { id: s.id, name: s.name, avatarUrl: s.avatarUrl, totalStars: s.totalStars, revision: snapshot.get('revision') };
+  return { id: s.id, name: s.name, avatarUrl: s.avatarUrl, totalStars: s.totalStars, revision };
 }
 
 function result(snapshot: DocumentSnapshot): ActivityResult {
@@ -39,16 +41,30 @@ async function cloudActivities() {
   });
 }
 
+async function activeStudents() {
+  const students = collection(firebaseClient().db, 'students');
+  const docs = await getDocs(query(students, where('active', '==', true)));
+  return docs.docs.map(profile);
+}
+
+// Fetch only the classroom data needed for picture login before staff sign-out.
+export async function pictureClassroom() {
+  const account = await identity();
+  if (account.role === 'student') return null;
+  const [students, activities] = await Promise.all([activeStudents(), cloudActivities()]);
+  return { students, activities };
+}
+
 // Staff reads are kept in memory, outside the student's upload queue.
 export async function classroom(role: 'admin' | 'teacher'): Promise<Classroom> {
   const account = await identity();
   if (account.role !== role) throw new Error('Sign in with the correct staff role.');
   const { db } = firebaseClient();
   const [people, activities, scores] = await Promise.all([
-    getDocs(collection(db, 'students')), cloudActivities(), getDocs(collection(db, 'activityResults')),
+    activeStudents(), cloudActivities(), getDocs(collection(db, 'activityResults')),
   ]);
   return {
-    students: people.docs.filter(s => s.data().active).map(profile),
+    students: people,
     activities,
     results: scores.docs.map(result).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
   };
@@ -98,6 +114,9 @@ export async function changeProfile(student: Student, revision = 0, active = tru
   await runTransaction(db, async tx => {
     const current = await tx.get(ref);
     if (current.exists() && importOnly) return;
+    if (current.exists() && current.data().revision === undefined) {
+      throw new Error('Add numeric revision 1 to this legacy profile in Firestore, then refresh before editing.');
+    }
     if ((current.exists() ? current.data().revision : 0) !== revision) {
       throw new Error('Profile changed on another device. Refresh before editing.');
     }

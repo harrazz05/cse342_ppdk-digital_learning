@@ -15,6 +15,7 @@ import {
   type AuthorizedStudent,
   type StaffRole,
 } from '@/lib/student-profiles';
+import { readDeviceRoster, rosterChanged } from './picture-roster';
 import { removeStudentAccount } from '@/lib/student-accounts';
 
 export type { AuthorizedStudent, StaffRole };
@@ -132,6 +133,11 @@ export function getTeacherDashboardSnapshot(): TeacherDashboardSnapshot {
     }
   }
 
+  const roster = readDeviceRoster();
+  for (const student of roster?.students ?? []) studentsById.set(student.id, student);
+  const activities = new Map(readStoredActivities().map(a => [a.id, a]));
+  for (const activity of roster?.activities ?? []) activities.set(activity.id, activity);
+
   const students = Array.from(studentsById.values()).map((student) => ({
     ...student,
     totalStars: getStudentStarTotal(student.id, student.totalStars),
@@ -139,7 +145,7 @@ export function getTeacherDashboardSnapshot(): TeacherDashboardSnapshot {
 
   return {
     students,
-    activities: readStoredActivities(),
+    activities: Array.from(activities.values()),
     results: getResults(),
     assignments: readAssignments(),
   };
@@ -243,9 +249,11 @@ export function subscribeToTeacherDashboard(
   callback: () => void
 ): () => void {
   window.addEventListener('storage', callback);
+  window.addEventListener(rosterChanged, callback);
   window.addEventListener(TEACHER_DASHBOARD_CHANGE_EVENT, callback);
   return () => {
     window.removeEventListener('storage', callback);
+    window.removeEventListener(rosterChanged, callback);
     window.removeEventListener(TEACHER_DASHBOARD_CHANGE_EVENT, callback);
   };
 }

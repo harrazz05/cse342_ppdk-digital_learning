@@ -378,7 +378,7 @@ export function sameResult(a: ActivityResult, b: ActivityResult) {
     a.completionTimeSec === b.completionTimeSec && a.starsEarned === b.starsEarned;
 }
 
-export function saveResult(result: ActivityResult): boolean {
+export function saveResult(result: ActivityResult, mode: 'auto' | 'local' = 'auto'): boolean {
   const row: Stored = { ...result, syncStatus: 'PENDING' };
   delete row.acknowledgedBy;
   if (!validResult(row)) throw new Error('Invalid activity result.');
@@ -391,8 +391,11 @@ export function saveResult(result: ActivityResult): boolean {
     // The journal is authoritative even if the compatibility array no longer fits.
     notify('Result saved. Free browser storage to update the queue display.');
   }
-  retries = 0;
-  scheduleSync();
+  // Picture-only sessions leave uploads to a signed-in administrator.
+  if (mode === 'auto') {
+    retries = 0;
+    scheduleSync();
+  }
   return !previous;
 }
 

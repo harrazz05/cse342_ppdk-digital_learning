@@ -1,8 +1,4 @@
 import type { Student } from '@/lib/data';
-import {
-  isStaffIdValid,
-  isTeacherIdValid,
-} from '@/lib/demo-staff-accounts';
 
 export type StaffRole = 'teacher' | 'admin';
 
@@ -13,14 +9,6 @@ export interface AuthorizedStudent extends Student {
 
 export const AUTHORIZED_STUDENTS_STORAGE_KEY = 'ppdk_authorized_student_profiles';
 
-export function isPictureLoginAccessValid(access: string): boolean {
-  return isStaffIdValid(access);
-}
-
-export function isTeacherIdValidForSignup(staffId: string): boolean {
-  return isTeacherIdValid(staffId);
-}
-
 export function readAuthorizedStudents(): AuthorizedStudent[] {
   const raw = window.localStorage.getItem(AUTHORIZED_STUDENTS_STORAGE_KEY);
   if (!raw) return [];
@@ -30,7 +18,7 @@ export function readAuthorizedStudents(): AuthorizedStudent[] {
     throw new Error('Saved student profiles have an invalid format.');
   }
 
-  return profiles.map((profile): AuthorizedStudent => {
+  return profiles.filter(p => p?.active !== false && !p?.deletedAt).map((profile): AuthorizedStudent => {
     if (
       typeof profile !== 'object' ||
       profile === null ||
@@ -87,17 +75,6 @@ export function authorizeStudentProfile(
     JSON.stringify([...profiles, student])
   );
   return student;
-}
-
-export function authorizeStudentWithTeacherId(
-  name: string,
-  avatarUrl: string,
-  teacherId: string
-): AuthorizedStudent {
-  if (!isTeacherIdValidForSignup(teacherId)) {
-    throw new Error('That teacher ID is not valid. Please check with your teacher.');
-  }
-  return authorizeStudentProfile(name, avatarUrl, 'teacher');
 }
 
 export function removeAuthorizedStudentProfile(id: string): void {

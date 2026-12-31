@@ -15,19 +15,21 @@ An offline-first, tablet-friendly digital learning platform designed for student
 
 ---
 
-## Project Structure (Simplified 5-File Setup)
+## Project Structure
 
-To keep the repository easy to navigate and avoid Git merge conflicts, the entire prototype lives inside five core files:
+Key application and shared-data files:
 
 ```text
 src/
 ├── app/
 │   ├── page.tsx          # Home / Role Picker (/, routes to Student, Teacher, Admin)
-│   ├── student/page.tsx  # Picture login, template-driven activities, star reward popup
+│   ├── student/page.tsx  # Picture login, activities, and star reward popup
+│   ├── student/account/page.tsx # Password sign-in and teacher-code signup
 │   ├── teacher/page.tsx  # Progress monitoring dashboard, assignments & reports
 │   └── admin/page.tsx    # Student profile management, seed/reset data & QA
 └── lib/
-    └── data.ts           # Shared TypeScript interfaces, seed data & offline save/sync
+    ├── data.ts           # Shared TypeScript interfaces and offline save/sync
+    └── demo-staff-accounts.ts # Fictional teacher/admin email accounts for the prototype
 ```
 ---
 
@@ -41,12 +43,30 @@ src/
   * Holds mock seed data and helper functions (`getStudents()`, `saveResult()`, `syncPendingRecords()`, `addStudent()`).
   * Implements **offline-first saving**: when a student finishes an activity, the result is written to `localStorage` with `syncStatus: 'PENDING'`. When connectivity is available or sync is triggered, records transition to `syncStatus: 'SYNCED'`.
   * `src/app/page.tsx` renders the landing screen where users choose their role (**Student**, **Teacher**, or **Admin**).
+  * Teacher and administrator demo emails are assigned explicit roles in `src/lib/demo-staff-accounts.ts`.
+
+#### Demo Staff Login Accounts
+
+Use these fictional accounts on the Teacher or Administrator sign-in tab:
+
+| Role | Email | Password |
+|---|---|---|
+| Teacher | `teacher.one@ppdk-usm.test` | `LearnTeacher123!` |
+| Teacher | `teacher.two@ppdk-usm.test` | `LearnTeacher456!` |
+| Teacher | `teacher.three@ppdk-usm.test` | `LearnTeacher789!` |
+| Administrator | `admin@ppdk-usm.test` | `PPDKAdmin123!` |
+| Administrator | `admin.backup@ppdk-usm.test` | `PPDKAdmin456!` |
+
+These `.test` addresses do not create real mailboxes. The demo credentials and role checks are stored in client-side code and are not secure authentication; do not use them for a production deployment.
 
 ### 2. Student Login & Rewards (`src/app/student/page.tsx` — Login/Popup Section)
 
 * **Role:** Child-friendly sign-in and positive reinforcement.
 * **How it works:**
-  * Displays a **picture-based avatar login** so students can tap their own photo/avatar to start a session without typing passwords.
+  * Offers students both username/password sign-in and **picture-based avatar login**.
+  * New student accounts require the teacher code shown in the teacher demo workspace. A valid code creates the account and authorizes its picture-login profile.
+  * Picture login asks for the teacher access code before showing registered student pictures; teachers share the code rather than creating each picture profile.
+  * Demo accounts, profiles, and the teacher code use browser `localStorage`; this prototype does not provide production authentication or secure authorization.
   * Maintains the active `selectedStudent` state throughout the learning session.
   * Triggers a celebratory **Star Reward Popup** upon completing an activity, displaying 1–3 earned stars based on accuracy and offering quick buttons to replay or choose another activity.
 

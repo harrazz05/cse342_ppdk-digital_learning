@@ -31,6 +31,11 @@ import {
   type Student,
   type SyncStatus,
 } from '@/lib/data';
+import {
+  AUTHORIZED_STUDENTS_STORAGE_KEY,
+  readAuthorizedStudents,
+  type AuthorizedStudent,
+} from '@/lib/student-profiles';
 
 /* ============================================================================
  * 1. TYPES & CONSTANTS (STRICTLY NO `any`)
@@ -561,6 +566,31 @@ function clearAdminKeys(): void {
   window.localStorage.removeItem(ADMIN_STORAGE_KEYS.audit);
 }
 
+function syncAuthorizedStudents(students: Student[]): void {
+  try {
+    const existing = readAuthorizedStudents();
+    const existingById = new Map(existing.map((profile) => [profile.id, profile]));
+    const nowIso = new Date().toISOString();
+    const synced: AuthorizedStudent[] = students.map((student) => {
+      const prev = existingById.get(student.id);
+      return {
+        id: student.id,
+        name: student.name,
+        avatarUrl: student.avatarUrl,
+        totalStars: student.totalStars,
+        authorizedBy: prev?.authorizedBy ?? 'admin',
+        authorizedAt: prev?.authorizedAt ?? nowIso,
+      };
+    });
+    window.localStorage.setItem(
+      AUTHORIZED_STUDENTS_STORAGE_KEY,
+      JSON.stringify(synced)
+    );
+  } catch {
+    // Keep admin actions working even if authorized profiles storage is unavailable.
+  }
+}
+
 /* ============================================================================
  * 5. ONLINE STATUS HOOK
  * ============================================================================ */
@@ -904,6 +934,7 @@ export default function AdminPage() {
     try {
       if (editingStudentId) {
         updateStudent(editingStudentId, validation.data);
+        syncAuthorizedStudents(getStudents());
         setAuditLogs(
           appendAuditLog(
             'STUDENT_UPDATED',
@@ -920,6 +951,7 @@ export default function AdminPage() {
           totalStars: 0,
         };
         addStudent(newStudent);
+        syncAuthorizedStudents(getStudents());
         setAuditLogs(
           appendAuditLog(
             'STUDENT_CREATED',
@@ -1162,6 +1194,7 @@ export default function AdminPage() {
     try {
       if (modal.type === 'delete-student' && modal.targetId) {
         deleteStudent(modal.targetId);
+        syncAuthorizedStudents(getStudents());
         if (editingStudentId === modal.targetId) resetStudentForm();
         setAuditLogs(
           appendAuditLog(

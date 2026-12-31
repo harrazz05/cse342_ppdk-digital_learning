@@ -15,7 +15,7 @@ import * as dataModule from '@/lib/data';
 import type { ActivityResult, Domain, Student } from '@/lib/data';
 import {
   AUTHORIZED_STUDENTS_STORAGE_KEY,
-  isTeacherCodeValid,
+  isPictureLoginAccessValid,
   readAuthorizedStudents,
 } from '@/lib/student-profiles';
 
@@ -871,14 +871,14 @@ function StudentAvatarPicker({
   activeStudentId: string | null;
   onSelect: (student: Student) => void;
 }) {
-  const [accessCode, setAccessCode] = useState('');
+  const [staffId, setStaffId] = useState('');
   const [isCodeAccepted, setIsCodeAccepted] = useState(false);
   const [codeError, setCodeError] = useState('');
 
   function handleAccessCodeSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!isTeacherCodeValid(accessCode)) {
-      setCodeError('That access code is not valid. Please ask your teacher.');
+    if (!isPictureLoginAccessValid(staffId)) {
+      setCodeError('That staff ID is not valid. Ask your teacher or administrator.');
       return;
     }
 
@@ -904,7 +904,7 @@ function StudentAvatarPicker({
         <p className="text-lg font-medium text-slate-600 mb-8">
           {isCodeAccepted
             ? 'Choose your picture to start playing.'
-            : 'Ask your teacher for the code to unlock picture login.'}
+            : 'Enter a teacher or administrator ID to unlock picture login.'}
         </p>
 
         {!isCodeAccepted ? (
@@ -916,17 +916,17 @@ function StudentAvatarPicker({
               htmlFor="picture-login-access-code"
               className="mb-2 block text-left text-base font-bold text-slate-800"
             >
-              Access code
+              Teacher or administrator ID
             </label>
             <input
               id="picture-login-access-code"
-              value={accessCode}
-              onChange={(event) => setAccessCode(event.target.value)}
+              value={staffId}
+              onChange={(event) => setStaffId(event.target.value)}
               required
               autoComplete="off"
               autoCapitalize="characters"
               className="min-h-14 w-full rounded-xl border-2 border-slate-300 bg-white px-4 text-center font-mono text-lg font-bold uppercase tracking-widest outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-200"
-              placeholder="Enter your teacher's code"
+              placeholder="Enter your staff ID"
             />
             <button
               type="submit"
@@ -947,7 +947,7 @@ function StudentAvatarPicker({
                 No picture profiles are registered yet.
               </p>
               <p className="mt-2 text-base text-slate-600">
-                Create a student account using your teacher code, then return
+                Create a student account using your teacher ID, then return
                 here to choose your picture.
               </p>
               <Link

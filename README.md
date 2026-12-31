@@ -49,13 +49,13 @@ src/
 
 Use these fictional accounts on the Teacher or Administrator sign-in tab:
 
-| Role | Email | Password |
-|---|---|---|
-| Teacher | `teacher.one@ppdk-usm.test` | `LearnTeacher123!` |
-| Teacher | `teacher.two@ppdk-usm.test` | `LearnTeacher456!` |
-| Teacher | `teacher.three@ppdk-usm.test` | `LearnTeacher789!` |
-| Administrator | `admin@ppdk-usm.test` | `PPDKAdmin123!` |
-| Administrator | `admin.backup@ppdk-usm.test` | `PPDKAdmin456!` |
+| Role | Staff ID | Email | Password |
+|---|---|---|---|
+| Teacher | `TCH-001` | `teacher.one@ppdk-usm.test` | `LearnTeacher123!` |
+| Teacher | `TCH-002` | `teacher.two@ppdk-usm.test` | `LearnTeacher456!` |
+| Teacher | `TCH-003` | `teacher.three@ppdk-usm.test` | `LearnTeacher789!` |
+| Administrator | `ADM-001` | `admin@ppdk-usm.test` | `PPDKAdmin123!` |
+| Administrator | `ADM-002` | `admin.backup@ppdk-usm.test` | `PPDKAdmin456!` |
 
 These `.test` addresses do not create real mailboxes. The demo credentials and role checks are stored in client-side code and are not secure authentication; do not use them for a production deployment.
 
@@ -64,9 +64,9 @@ These `.test` addresses do not create real mailboxes. The demo credentials and r
 * **Role:** Child-friendly sign-in and positive reinforcement.
 * **How it works:**
   * Offers students both username/password sign-in and **picture-based avatar login**.
-  * New student accounts require the teacher code shown in the teacher demo workspace. A valid code creates the account and authorizes its picture-login profile.
-  * Picture login asks for the teacher access code before showing registered student pictures; teachers share the code rather than creating each picture profile.
-  * Demo accounts, profiles, and the teacher code use browser `localStorage`; this prototype does not provide production authentication or secure authorization.
+  * New student accounts require a teacher ID. A valid ID creates the account and authorizes its picture-login profile.
+  * Picture login accepts a teacher or administrator ID before showing registered student pictures.
+  * Demo accounts and profiles use browser `localStorage`; this prototype does not provide production authentication or secure authorization.
   * Maintains the active `selectedStudent` state throughout the learning session.
   * Triggers a celebratory **Star Reward Popup** upon completing an activity, displaying 1–3 earned stars based on accuracy and offering quick buttons to replay or choose another activity.
 

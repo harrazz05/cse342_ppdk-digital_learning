@@ -327,6 +327,9 @@ export default function Home() {
                   ).map((account) => (
                     <li key={account.email} className="rounded-lg bg-white p-3">
                       <p>
+                        Staff ID: <code className="font-bold">{account.staffId}</code>
+                      </p>
+                      <p>
                         Email: <code className="font-bold">{account.email}</code>
                       </p>
                       <p className="mt-1">

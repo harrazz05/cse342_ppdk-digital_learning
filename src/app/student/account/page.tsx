@@ -8,8 +8,8 @@ import {
   verifyStudentAccount,
 } from '@/lib/student-accounts';
 import {
-  authorizeStudentWithTeacherCode,
-  isTeacherCodeValid,
+  authorizeStudentWithTeacherId,
+  isTeacherIdValidForSignup,
   readAuthorizedStudents,
   removeAuthorizedStudentProfile,
 } from '@/lib/student-profiles';
@@ -24,7 +24,7 @@ export default function StudentAccountPage() {
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [avatarUrl, setAvatarUrl] = useState(STUDENT_AVATARS[0]);
-  const [teacherCode, setTeacherCode] = useState('');
+  const [teacherId, setTeacherId] = useState('');
   const [message, setMessage] = useState('');
   const [isError, setIsError] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -42,14 +42,14 @@ export default function StudentAccountPage() {
 
     try {
       if (mode === 'create') {
-        if (!isTeacherCodeValid(teacherCode)) {
-          throw new Error('That teacher code is not valid. Please check with your teacher.');
+        if (!isTeacherIdValidForSignup(teacherId)) {
+          throw new Error('That teacher ID is not valid. Please check with your teacher.');
         }
 
-        const student = authorizeStudentWithTeacherCode(
+        const student = authorizeStudentWithTeacherId(
           name,
           avatarUrl,
-          teacherCode
+          teacherId
         );
         try {
           await createStudentAccount(student.id, username, password);
@@ -185,26 +185,26 @@ export default function StudentAccountPage() {
                   ))}
                 </select>
                 <p className="mt-1 text-xs text-slate-500">
-                  Your teacher code also authorizes this picture for picture
+                  Your teacher ID also authorizes this picture for picture
                   login.
                 </p>
               </div>
               <div>
                 <label
-                  htmlFor="teacher-code"
+                  htmlFor="teacher-id"
                   className="mb-2 block text-sm font-bold text-slate-700"
                 >
-                  Teacher code
+                  Teacher ID
                 </label>
                 <input
-                  id="teacher-code"
-                  value={teacherCode}
-                  onChange={(event) => setTeacherCode(event.target.value)}
+                  id="teacher-id"
+                  value={teacherId}
+                  onChange={(event) => setTeacherId(event.target.value)}
                   required
                   autoCapitalize="characters"
                   autoComplete="off"
-                  className="min-h-12 w-full rounded-xl border border-slate-300 px-4 font-mono uppercase tracking-widest outline-none focus:border-[#7155a3] focus:ring-4 focus:ring-[#7155a3]/15"
-                  placeholder="Enter the code from your teacher"
+                  className="min-h-12 w-full rounded-xl border border-slate-300 px-4 font-mono uppercase outline-none focus:border-[#7155a3] focus:ring-4 focus:ring-[#7155a3]/15"
+                  placeholder="Enter your teacher's ID (for example TCH-001)"
                 />
               </div>
             </>
@@ -264,7 +264,7 @@ export default function StudentAccountPage() {
               ? 'Please wait...'
               : mode === 'sign-in'
                 ? 'Sign in and start learning'
-                : 'Create account with teacher code'}
+                : 'Create account with teacher ID'}
           </button>
         </form>
 
@@ -282,7 +282,7 @@ export default function StudentAccountPage() {
         )}
 
         <p className="mt-6 rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-900">
-          Demo only: student accounts and the teacher code are stored in this
+          Demo only: student accounts are stored in this
           browser. This is not a secure authentication system; do not use real
           passwords or personal student information.
         </p>

@@ -1,4 +1,8 @@
 import type { Student } from '@/lib/data';
+import {
+  isStaffIdValid,
+  isTeacherIdValid,
+} from '@/lib/demo-staff-accounts';
 
 export type StaffRole = 'teacher' | 'admin';
 
@@ -8,30 +12,13 @@ export interface AuthorizedStudent extends Student {
 }
 
 export const AUTHORIZED_STUDENTS_STORAGE_KEY = 'ppdk_authorized_student_profiles';
-export const TEACHER_CODE_STORAGE_KEY = 'ppdk_demo_teacher_code';
 
-function createTeacherCode(): string {
-  return `PPDK-${crypto.randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase()}`;
+export function isPictureLoginAccessValid(access: string): boolean {
+  return isStaffIdValid(access);
 }
 
-export function getOrCreateTeacherCode(): string {
-  const savedCode = window.localStorage.getItem(TEACHER_CODE_STORAGE_KEY);
-  if (savedCode) return savedCode;
-
-  const code = createTeacherCode();
-  window.localStorage.setItem(TEACHER_CODE_STORAGE_KEY, code);
-  return code;
-}
-
-export function rotateTeacherCode(): string {
-  const code = createTeacherCode();
-  window.localStorage.setItem(TEACHER_CODE_STORAGE_KEY, code);
-  return code;
-}
-
-export function isTeacherCodeValid(code: string): boolean {
-  const savedCode = window.localStorage.getItem(TEACHER_CODE_STORAGE_KEY);
-  return Boolean(savedCode && code.trim().toUpperCase() === savedCode);
+export function isTeacherIdValidForSignup(staffId: string): boolean {
+  return isTeacherIdValid(staffId);
 }
 
 export function readAuthorizedStudents(): AuthorizedStudent[] {
@@ -102,13 +89,13 @@ export function authorizeStudentProfile(
   return student;
 }
 
-export function authorizeStudentWithTeacherCode(
+export function authorizeStudentWithTeacherId(
   name: string,
   avatarUrl: string,
-  teacherCode: string
+  teacherId: string
 ): AuthorizedStudent {
-  if (!isTeacherCodeValid(teacherCode)) {
-    throw new Error('That teacher code is not valid. Please check with your teacher.');
+  if (!isTeacherIdValidForSignup(teacherId)) {
+    throw new Error('That teacher ID is not valid. Please check with your teacher.');
   }
   return authorizeStudentProfile(name, avatarUrl, 'teacher');
 }

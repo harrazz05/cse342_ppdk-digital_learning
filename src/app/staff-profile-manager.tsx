@@ -2,12 +2,11 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { DEMO_STAFF_ACCOUNTS } from '@/lib/demo-staff-accounts';
 import {
-  getOrCreateTeacherCode,
   authorizeStudentProfile,
   readAuthorizedStudents,
   removeAuthorizedStudentProfile,
-  rotateTeacherCode,
   type AuthorizedStudent,
   type StaffRole,
 } from '@/lib/student-profiles';
@@ -19,7 +18,6 @@ export default function StaffProfileManager({ role }: { role: StaffRole }) {
   const [profiles, setProfiles] = useState<AuthorizedStudent[]>([]);
   const [name, setName] = useState('');
   const [avatarUrl, setAvatarUrl] = useState(STUDENT_AVATARS[0]);
-  const [teacherCode, setTeacherCode] = useState('');
   const [message, setMessage] = useState('');
   const [isError, setIsError] = useState(false);
 
@@ -46,36 +44,6 @@ export default function StaffProfileManager({ role }: { role: StaffRole }) {
       window.removeEventListener('storage', refreshProfiles);
     };
   }, [refreshProfiles]);
-
-  useEffect(() => {
-    if (role !== 'teacher') return;
-
-    const frameId = window.requestAnimationFrame(() => {
-      try {
-        setTeacherCode(getOrCreateTeacherCode());
-      } catch (error) {
-        setMessage(
-          error instanceof Error ? error.message : 'Unable to load the teacher code.'
-        );
-        setIsError(true);
-      }
-    });
-    const syncTeacherCode = () => {
-      try {
-        setTeacherCode(getOrCreateTeacherCode());
-      } catch (error) {
-        setMessage(
-          error instanceof Error ? error.message : 'Unable to load the teacher code.'
-        );
-        setIsError(true);
-      }
-    };
-    window.addEventListener('storage', syncTeacherCode);
-    return () => {
-      window.cancelAnimationFrame(frameId);
-      window.removeEventListener('storage', syncTeacherCode);
-    };
-  }, [role]);
 
   function handleAuthorize(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -115,19 +83,6 @@ export default function StaffProfileManager({ role }: { role: StaffRole }) {
 
   const roleTitle = role === 'teacher' ? 'Teacher' : 'Administrator';
 
-  function handleRotateTeacherCode() {
-    try {
-      setTeacherCode(rotateTeacherCode());
-      setMessage('A new teacher code is ready to share with your students.');
-      setIsError(false);
-    } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : 'Unable to rotate the teacher code.'
-      );
-      setIsError(true);
-    }
-  }
-
   return (
     <main className="min-h-screen bg-[#f5f3fa] px-4 py-8 text-slate-800 sm:px-8">
       <div className="mx-auto max-w-4xl">
@@ -157,38 +112,35 @@ export default function StaffProfileManager({ role }: { role: StaffRole }) {
         </div>
 
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-          {role === 'teacher' && (
-            <section className="mb-8 rounded-2xl border border-[#d9c9f0] bg-[#faf8fd] p-5">
-              <p className="text-sm font-bold text-[#7155a3]">
-                Student picture login
-              </p>
-              <h2 className="mt-1 text-xl font-extrabold text-slate-900">
-                Share the access code
-              </h2>
-              <p className="mt-2 text-sm leading-6 text-slate-600">
-                Students enter this code on the picture-login screen. After it
-                is accepted, they can choose their registered picture. They
-                can also use it when creating a student account.
-              </p>
-              <div className="mt-4 flex flex-wrap items-center gap-3">
-                <code className="rounded-xl border border-[#d9c9f0] bg-white px-4 py-3 text-xl font-extrabold tracking-[0.18em] text-[#392268]">
-                  {teacherCode || 'Loading...'}
-                </code>
-                <button
-                  type="button"
-                  onClick={handleRotateTeacherCode}
-                  className="min-h-12 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50"
-                >
-                  Generate new code
-                </button>
-              </div>
-            </section>
-          )}
+          <section className="mb-8 rounded-2xl border border-[#d9c9f0] bg-[#faf8fd] p-5">
+            <p className="text-sm font-bold text-[#7155a3]">
+              {roleTitle} IDs
+            </p>
+            <h2 className="mt-1 text-xl font-extrabold text-slate-900">
+              Share a {roleTitle.toLowerCase()} ID
+            </h2>
+            <p className="mt-2 text-sm leading-6 text-slate-600">
+              {role === 'teacher'
+                ? 'Students can enter a teacher or administrator ID to unlock picture login. A teacher ID is also required to create a student account.'
+                : 'Students can enter a teacher or administrator ID to unlock picture login.'}
+            </p>
+            <ul className="mt-4 flex flex-wrap gap-3">
+              {DEMO_STAFF_ACCOUNTS.filter((account) => account.role === role).map(
+                (account) => (
+                  <li key={account.staffId}>
+                    <code className="inline-block rounded-xl border border-[#d9c9f0] bg-white px-4 py-3 text-xl font-extrabold text-[#392268]">
+                      {account.staffId}
+                    </code>
+                  </li>
+                )
+              )}
+            </ul>
+          </section>
           {role === 'teacher' && (
             <p className="mb-6 rounded-2xl border border-indigo-200 bg-indigo-50 p-5 text-sm leading-6 text-indigo-950">
               You do not need to create student picture profiles here. Students
-              can register their own profile with the access code, or enter the
-              code on picture login to choose a profile already registered.
+              can register their own profile with a teacher ID, or use any
+              teacher/admin ID on picture login to choose a registered profile.
             </p>
           )}
 
@@ -203,7 +155,7 @@ export default function StaffProfileManager({ role }: { role: StaffRole }) {
                 </h2>
                 <p className="mt-2 text-sm leading-6 text-slate-600">
                   Administrator-managed profiles are available after a student
-                  enters the teacher access code.
+                  enters any teacher or administrator ID on picture login.
                 </p>
               </div>
 

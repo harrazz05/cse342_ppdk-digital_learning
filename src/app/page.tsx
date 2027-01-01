@@ -138,8 +138,12 @@ export default function Home() {
     <main className="flex min-h-screen flex-col items-center justify-center gap-5 bg-[#f5f3fa] px-4 py-5 text-slate-800 sm:px-8">
       <header className="flex w-full max-w-6xl items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#392268] text-2xl text-white">
-            ✦
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-white p-1 shadow-sm ring-1 ring-slate-200/80">
+            <img
+              src="/usm-logo.png"
+              alt="Universiti Sains Malaysia logo"
+              className="h-full w-full object-contain"
+            />
           </span>
           <p className="text-lg font-extrabold leading-tight text-slate-900">
             PPDK USM
@@ -168,8 +172,12 @@ export default function Home() {
 
           <div className="relative">
             <div className="mb-12 flex items-center gap-3 md:mb-20">
-              <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-2xl text-[#392268]">
-                ✦
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-white p-1 shadow-sm">
+                <img
+                  src="/usm-logo.png"
+                  alt="Universiti Sains Malaysia logo"
+                  className="h-full w-full object-contain"
+                />
               </span>
               <div>
                 <p className="text-sm font-bold tracking-wide">PPDK USM</p>

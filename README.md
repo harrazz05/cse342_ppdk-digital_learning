@@ -5,7 +5,8 @@
 An offline-first, tablet-friendly digital learning platform designed for students with special needs at PPDK USM, paired with a web-based dashboard for teachers and an admin panel for profile management.
 
 ---
-## hosting link: https://cse342ppdk-digitallearning.vercel.app/
+## hosting deployment 
+link: https://cse342ppdk-digitallearning.vercel.app/
 
 ---
 ## Tech Stack
